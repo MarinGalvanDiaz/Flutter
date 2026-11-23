@@ -1,0 +1,37 @@
+# ============================================================================
+# Docker Compose para Servidor Propio con PostgreSQL 16 + Backend Dart
+# Lee secretos desde el archivo externo ../../.env (fuera del repositorio)
+# ============================================================================
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: udi_escom_postgres
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      POSTGRES_DB: ${DB_NAME:-udi_escom_db}
+      POSTGRES_USER: ${DB_USER:-udi_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - udi_pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  udi_api:
+    build: .
+    container_name: udi_escom_api
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    env_file:
+      - ../../.env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+    ports:
+      - "8080:8080"
+
+volumes:
+  udi_pgdata:

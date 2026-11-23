@@ -1,0 +1,801 @@
+import 'dart:convert';
+import 'package:shelf/shelf.dart';
+import 'package:shelf_cors_headers/shelf_cors_headers.dart';
+import 'package:shelf_router/shelf_router.dart';
+
+import '../config/env_config.dart';
+import '../models/backend_models.dart';
+import '../repositories/database_repository.dart';
+import '../security/jwt_service.dart';
+import '../security/password_hasher.dart';
+import '../services/mailtrap_service.dart';
+
+/// Builds the complete REST API router and security middleware pipeline
+/// for the UDI ESCOM Incidence Management Backend.
+class ApiRouter {
+  /// Creates an [ApiRouter] with all required services injected.
+  ApiRouter({
+    required this.config,
+    required this.repository,
+    required this.jwtService,
+    required this.passwordHasher,
+    required this.mailtrapService,
+  });
+
+  final EnvConfig config;
+  final DatabaseRepository repository;
+  final JwtService jwtService;
+  final PasswordHasher passwordHasher;
+  final MailtrapService mailtrapService;
+
+  /// Returns the root Shelf [Handler] with CORS, global error handling,
+  /// security headers, and JSON routes.
+  Handler get handler {
+    final router = Router()
+      ..get('/api/v1/health', _handleHealth)
+      ..get('/api/v1/alerts/internet-outage', _handleGetInternetOutage)
+      ..put('/api/v1/alerts/internet-outage', _handleUpdateInternetOutage)
+      ..post('/api/v1/auth/login', _handleLogin)
+      ..post('/api/v1/auth/register', _handleRegister)
+      ..post('/api/v1/auth/forgot-password', _handleForgotPassword)
+      ..get('/api/v1/auth/me', _handleGetMe)
+      ..put('/api/v1/auth/profile', _handleUpdateProfile)
+      ..get('/api/v1/users/workers', _handleListWorkers)
+      ..get('/api/v1/users/social-service', _handleListSocialService)
+      ..get('/api/v1/tickets', _handleListTickets)
+      ..post('/api/v1/tickets', _handleCreateTicket)
+      ..post('/api/v1/tickets/sync', _handleBatchSyncOfflineTickets)
+      ..post('/api/v1/tickets/auto-assign-all', _handleAutoAssignAll)
+      ..get('/api/v1/tickets/<id>', _handleGetTicketById)
+      ..put('/api/v1/tickets/<id>', _handleUpdateTicket)
+      ..delete('/api/v1/tickets/<id>', _handleDeleteTicket)
+      ..post('/api/v1/tickets/<id>/assign-worker', _handleAssignWorker)
+      ..post('/api/v1/tickets/<id>/auto-assign', _handleAutoAssignSingle)
+      ..post(
+        '/api/v1/tickets/<id>/assign-social-service',
+        _handleAssignSocialService,
+      )
+      ..post('/api/v1/tickets/<id>/close', _handleCloseTicket)
+      ..get('/api/v1/emails/logs', _handleListEmailLogs);
+
+    return const Pipeline()
+        .addMiddleware(corsHeaders())
+        .addMiddleware(_securityAndErrorMiddleware)
+        .addHandler(router.call);
+  }
+
+  Middleware get _securityAndErrorMiddleware {
+    return (Handler innerHandler) {
+      return (Request request) async {
+        try {
+          final response = await innerHandler(request);
+          return response.change(
+            headers: <String, String>{
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'DENY',
+              'Strict-Transport-Security':
+                  'max-age=31536000; includeSubDomains',
+            },
+          );
+        } on FormatException catch (e) {
+          return _jsonResponse(
+            400,
+            <String, Object?>{
+              'error': 'Formato de solicitud inválido',
+              'message': e.message,
+            },
+          );
+        } on ArgumentError catch (e) {
+          return _jsonResponse(
+            400,
+            <String, Object?>{
+              'error': 'Error de validación',
+              'message': e.message.toString(),
+            },
+          );
+        } on Object catch (e) {
+          return _jsonResponse(
+            500,
+            <String, Object?>{
+              'error': 'Error interno del servidor',
+              'message': e.toString(),
+            },
+          );
+        }
+      };
+    };
+  }
+
+  Future<Response> _handleHealth(Request request) async {
+    final alert = await repository.getSystemAlert();
+    return _jsonResponse(200, <String, Object?>{
+      'status': 'ok',
+      'service': 'UDI ESCOM Incidence API',
+      'internetOutageActive': alert.internetOutageActive,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Future<Response> _handleGetInternetOutage(Request request) async {
+    final alert = await repository.getSystemAlert();
+    return _jsonResponse(200, alert.toJson());
+  }
+
+  Future<Response> _handleUpdateInternetOutage(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede activar o desactivar el aviso de falla general en internet.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final active = body['internetOutageActive'] as bool? ?? false;
+    final message = (body['outageMessage'] as String?)?.trim();
+
+    final updated = await repository.updateSystemAlert(
+      internetOutageActive: active,
+      outageMessage: (message != null && message.isNotEmpty)
+          ? message
+          : 'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+      updatedByUserId: claims.userId,
+    );
+
+    return _jsonResponse(200, updated.toJson());
+  }
+
+  Future<Response> _handleLogin(Request request) async {
+    final body = await _readJsonBody(request);
+    final emailOrId = (body['email'] as String? ?? '').trim();
+    final password = body['password'] as String? ?? '';
+
+    if (emailOrId.isEmpty || password.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Credenciales incompletas',
+        'message': 'Ingresa tu correo institucional o boleta y tu contraseña.',
+      });
+    }
+
+    var user = await repository.findUserByEmail(emailOrId);
+    user ??= await repository.findUserByIdentifier(emailOrId);
+
+    if (user == null ||
+        !passwordHasher.verifyPassword(password, user.passwordHash)) {
+      return _jsonResponse(401, <String, Object?>{
+        'error': 'Credenciales inválidas',
+        'message': 'Correo/boleta o contraseña incorrectos.',
+      });
+    }
+
+    final token = jwtService.generateToken(
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      identifier: user.identifier,
+    );
+
+    final alert = await repository.getSystemAlert();
+
+    return _jsonResponse(200, <String, Object?>{
+      'token': token,
+      'user': user.toSafeJson(),
+      'systemAlert': alert.toJson(),
+    });
+  }
+
+  Future<Response> _handleRegister(Request request) async {
+    final body = await _readJsonBody(request);
+    final identifier = (body['identifier'] as String? ?? '').trim();
+    final fullName = (body['fullName'] as String? ?? '').trim();
+    final email = (body['email'] as String? ?? '').trim().toLowerCase();
+    final password = body['password'] as String? ?? '';
+    final role = (body['role'] as String? ?? UserRoles.alumno).trim();
+    final phone = (body['phone'] as String?)?.trim();
+
+    if (identifier.isEmpty ||
+        fullName.isEmpty ||
+        email.isEmpty ||
+        password.length < 8) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Datos inválidos',
+        'message':
+            'Completa boleta/no. empleado, nombre, correo válido y contraseña de mínimo 8 caracteres.',
+      });
+    }
+
+    if (!UserRoles.all.contains(role)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Rol inválido',
+        'message': 'El rol especificado no existe en la UDI ESCOM.',
+      });
+    }
+
+    final existingEmail = await repository.findUserByEmail(email);
+    if (existingEmail != null) {
+      return _jsonResponse(409, <String, Object?>{
+        'error': 'Usuario duplicado',
+        'message': 'El correo electrónico ya está registrado.',
+      });
+    }
+
+    final existingId = await repository.findUserByIdentifier(identifier);
+    if (existingId != null) {
+      return _jsonResponse(409, <String, Object?>{
+        'error': 'Identificador duplicado',
+        'message': 'La boleta o número de empleado ya está registrado.',
+      });
+    }
+
+    final passwordHash = passwordHasher.hashPassword(password);
+    final created = await repository.createUser(
+      identifier: identifier,
+      fullName: fullName,
+      email: email,
+      passwordHash: passwordHash,
+      role: role,
+      phone: phone,
+    );
+
+    final token = jwtService.generateToken(
+      userId: created.id,
+      email: created.email,
+      role: created.role,
+      fullName: created.fullName,
+      identifier: created.identifier,
+    );
+
+    return _jsonResponse(201, <String, Object?>{
+      'token': token,
+      'user': created.toSafeJson(),
+    });
+  }
+
+  Future<Response> _handleForgotPassword(Request request) async {
+    final body = await _readJsonBody(request);
+    final email = (body['email'] as String? ?? '').trim();
+    if (email.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Correo requerido',
+        'message': 'Proporciona tu correo institucional para recuperar acceso.',
+      });
+    }
+
+    final user = await repository.findUserByEmail(email);
+    if (user != null) {
+      final resetCode =
+          ((DateTime.now().millisecondsSinceEpoch % 900000) + 100000)
+              .toString();
+      await mailtrapService.sendPasswordResetEmail(
+        email: user.email,
+        fullName: user.fullName,
+        resetCode: resetCode,
+      );
+    }
+
+    return _jsonResponse(200, <String, Object?>{
+      'message':
+          'Si el correo existe en el padrón de la ESCOM, se ha enviado un código de recuperación vía Mailtrap.',
+    });
+  }
+
+  Future<Response> _handleGetMe(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final user = await repository.findUserById(claims.userId);
+    if (user == null) return _unauthorizedResponse();
+
+    return _jsonResponse(200, <String, Object?>{
+      'user': user.toSafeJson(),
+    });
+  }
+
+  Future<Response> _handleUpdateProfile(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final fullName = body['fullName'] as String?;
+    final phone = body['phone'] as String?;
+    final avatarUrl = body['avatarUrl'] as String?;
+    final newPassword = body['newPassword'] as String?;
+
+    String? newHash;
+    if (newPassword != null && newPassword.trim().isNotEmpty) {
+      newHash = passwordHasher.hashPassword(newPassword.trim());
+    }
+
+    final updated = await repository.updateUserProfile(
+      userId: claims.userId,
+      fullName: fullName,
+      phone: phone,
+      avatarUrl: avatarUrl,
+      passwordHash: newHash,
+    );
+
+    if (updated == null) return _unauthorizedResponse();
+    return _jsonResponse(200, <String, Object?>{
+      'user': updated.toSafeJson(),
+    });
+  }
+
+  Future<Response> _handleListWorkers(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final workers = await repository.listUsersByRole(UserRoles.trabajadorUdi);
+    return _jsonResponse(200, <String, Object?>{
+      'workers': workers.map((w) => w.toSafeJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleListSocialService(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final students =
+        await repository.listUsersByRole(UserRoles.servicioSocial);
+    return _jsonResponse(200, <String, Object?>{
+      'socialServiceStudents': students.map((s) => s.toSafeJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleListTickets(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final params = request.url.queryParameters;
+    final tickets = await repository.listTickets(
+      requesterId: claims.userId,
+      requesterRole: claims.role,
+      statusFilter: params['status'],
+      typeFilter: params['type'],
+      searchQuery: params['q'],
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'tickets': tickets.map((t) => t.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleGetTicketById(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final ticket = await repository.findTicketById(id);
+    if (ticket == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado',
+        'message': 'El reporte solicitado no existe.',
+      });
+    }
+    return _jsonResponse(200, <String, Object?>{'ticket': ticket.toJson()});
+  }
+
+  Future<Response> _handleCreateTicket(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final creator = await repository.findUserById(claims.userId);
+    if (creator == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final type = (body['type'] as String? ?? '').trim();
+
+    if (!TicketTypes.all.contains(type)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Tipo de reporte inválido',
+        'message':
+            'Los alumnos solo pueden levantar reportes de "mal_funcionamiento" o "perdida_correo".',
+      });
+    }
+
+    String title;
+    String description;
+    String? laboratory;
+    String? equipmentCode;
+    String? problemPhotoBase64;
+
+    if (type == TicketTypes.perdidaCorreo) {
+      // En caso del correo, podrán solicitar el correo institucional solamente
+      title = 'Solicitud de Correo Institucional (@alumno.ipn.mx)';
+      description =
+          'Solicitud de recuperación/asignación de correo institucional para el alumno ${creator.fullName} (Boleta: ${creator.identifier}).';
+    } else {
+      // Mal funcionamiento: descripción obligatoria y foto opcional del problema
+      description = (body['description'] as String? ?? '').trim();
+      if (description.isEmpty) {
+        return _jsonResponse(400, <String, Object?>{
+          'error': 'Descripción requerida',
+          'message':
+              'Para reportar mal funcionamiento del equipo debes incluir una descripción del problema.',
+        });
+      }
+      title = (body['title'] as String? ?? '').trim().isNotEmpty
+          ? (body['title'] as String).trim()
+          : 'Falla de equipo de cómputo';
+      laboratory = (body['laboratory'] as String?)?.trim();
+      equipmentCode = (body['equipmentCode'] as String?)?.trim();
+      problemPhotoBase64 = body['problemPhotoBase64'] as String?;
+    }
+
+    final clientTempId = body['clientTempId'] as String?;
+    final createdOffline = body['createdOffline'] as bool? ?? false;
+
+    final ticket = await repository.createTicket(
+      type: type,
+      title: title,
+      description: description,
+      creator: creator,
+      clientTempId: clientTempId,
+      laboratory: laboratory,
+      equipmentCode: equipmentCode,
+      problemPhotoBase64: problemPhotoBase64,
+      createdOffline: createdOffline,
+    );
+
+    final jefeEmail =
+        await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+    final notifiedRecipients = await mailtrapService.sendReportCreatedEmails(
+      ticket: ticket,
+      jefeEmailOverride: jefeEmail,
+    );
+
+    return _jsonResponse(201, <String, Object?>{
+      'ticket': ticket.toJson(),
+      'mailtrapNotified': notifiedRecipients,
+    });
+  }
+
+  Future<Response> _handleBatchSyncOfflineTickets(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final creator = await repository.findUserById(claims.userId);
+    if (creator == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final reports = (body['reports'] as List<dynamic>? ?? <dynamic>[])
+        .cast<Map<String, dynamic>>();
+
+    final syncedTickets = <Map<String, Object?>>[];
+    final jefeEmail =
+        await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+
+    for (final item in reports) {
+      final type =
+          (item['type'] as String? ?? TicketTypes.malFuncionamiento).trim();
+      if (!TicketTypes.all.contains(type)) continue;
+
+      final clientTempId = item['clientTempId'] as String?;
+      if (clientTempId != null && clientTempId.isNotEmpty) {
+        final alreadySynced =
+            await repository.findTicketByClientTempId(clientTempId);
+        if (alreadySynced != null) {
+          syncedTickets.add(alreadySynced.toJson());
+          continue;
+        }
+      }
+
+      final isCorreo = type == TicketTypes.perdidaCorreo;
+      final title = isCorreo
+          ? 'Solicitud de Correo Institucional (@alumno.ipn.mx)'
+          : ((item['title'] as String?)?.trim().isNotEmpty == true
+              ? (item['title'] as String).trim()
+              : 'Falla de equipo de cómputo');
+      final description = isCorreo
+          ? 'Solicitud de correo institucional para ${creator.fullName} (Boleta: ${creator.identifier}).'
+          : (item['description'] as String? ?? 'Reporte generado sin conexión')
+              .trim();
+
+      final ticket = await repository.createTicket(
+        type: type,
+        title: title,
+        description: description,
+        creator: creator,
+        clientTempId: clientTempId,
+        laboratory: item['laboratory'] as String?,
+        equipmentCode: item['equipmentCode'] as String?,
+        problemPhotoBase64: item['problemPhotoBase64'] as String?,
+        createdOffline: true,
+      );
+
+      await mailtrapService.sendReportCreatedEmails(
+        ticket: ticket,
+        jefeEmailOverride: jefeEmail,
+      );
+
+      syncedTickets.add(ticket.toJson());
+    }
+
+    return _jsonResponse(200, <String, Object?>{
+      'syncedCount': syncedTickets.length,
+      'tickets': syncedTickets,
+    });
+  }
+
+  Future<Response> _handleUpdateTicket(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final existing = await repository.findTicketById(id);
+    if (existing == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado',
+      });
+    }
+
+    if (claims.role == UserRoles.alumno &&
+        existing.createdById != claims.userId) {
+      return _forbiddenResponse('No puedes editar el reporte de otro alumno.');
+    }
+
+    final body = await _readJsonBody(request);
+    final updated = await repository.updateTicketDetails(
+      ticketId: id,
+      title: (body['title'] as String? ?? existing.title).trim(),
+      description:
+          (body['description'] as String? ?? existing.description).trim(),
+      laboratory: body['laboratory'] as String? ?? existing.laboratory,
+      equipmentCode:
+          body['equipmentCode'] as String? ?? existing.equipmentCode,
+      problemPhotoBase64:
+          body['problemPhotoBase64'] as String? ?? existing.problemPhotoBase64,
+    );
+
+    return _jsonResponse(200, <String, Object?>{'ticket': updated?.toJson()});
+  }
+
+  Future<Response> _handleDeleteTicket(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final existing = await repository.findTicketById(id);
+    if (existing == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado',
+      });
+    }
+
+    if (claims.role != UserRoles.jefeUdi &&
+        existing.createdById != claims.userId) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI o el autor de un reporte abierto pueden eliminarlo.',
+      );
+    }
+
+    await repository.deleteTicket(id);
+    return _jsonResponse(200, <String, Object?>{
+      'deleted': true,
+      'ticketId': id,
+    });
+  }
+
+  Future<Response> _handleAssignWorker(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede asignar tickets a los trabajadores.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final workerId = (body['workerId'] as String? ?? '').trim();
+    final worker = await repository.findUserById(workerId);
+
+    if (worker == null || worker.role != UserRoles.trabajadorUdi) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Trabajador inválido',
+        'message': 'Selecciona un trabajador activo de la UDI.',
+      });
+    }
+
+    final updated = await repository.assignTicketToWorker(
+      ticketId: id,
+      worker: worker,
+      actorUserId: claims.userId,
+      actorName: claims.fullName,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'No se pudo asignar el ticket',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
+  }
+
+  Future<Response> _handleAutoAssignSingle(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede auto-asignar tickets a los elementos.',
+      );
+    }
+
+    final updated = await repository.autoAssignTicketToLeastLoadedWorker(
+      ticketId: id,
+      actorUserId: claims.userId,
+      actorName: claims.fullName,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'No se pudo auto-asignar',
+        'message':
+            'Verifica que el ticket esté abierto y existan trabajadores activos en la UDI.',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
+  }
+
+  Future<Response> _handleAutoAssignAll(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede distribuir tickets automáticamente a los elementos.',
+      );
+    }
+
+    final assigned = await repository.autoAssignAllPendingTickets(
+      actorUserId: claims.userId,
+      actorName: claims.fullName,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'assignedCount': assigned.length,
+      'tickets': assigned.map((t) => t.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleAssignSocialService(
+    Request request,
+    String id,
+  ) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.trabajadorUdi &&
+        claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo los trabajadores de la UDI (o el Jefe) pueden asignar tickets a alumnos de servicio social.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final socialServiceId = (body['socialServiceId'] as String? ?? '').trim();
+    final student = await repository.findUserById(socialServiceId);
+
+    if (student == null || student.role != UserRoles.servicioSocial) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Alumno de servicio social inválido',
+        'message': 'Selecciona un alumno activo de servicio social.',
+      });
+    }
+
+    final updated = await repository.assignTicketToSocialService(
+      ticketId: id,
+      socialServiceStudent: student,
+      actorUserId: claims.userId,
+      actorName: claims.fullName,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado o ya cerrado',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
+  }
+
+  Future<Response> _handleCloseTicket(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (!UserRoles.canCloseTickets(claims.role)) {
+      return _forbiddenResponse(
+        'Solo los trabajadores de la UDI, alumnos de servicio social y el Jefe de la UDI pueden cerrar reportes.',
+      );
+    }
+
+    final closer = await repository.findUserById(claims.userId);
+    if (closer == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final resolutionPhotoBase64 =
+        (body['resolutionPhotoBase64'] as String? ?? '').trim();
+    final resolutionNotes = (body['resolutionNotes'] as String?)?.trim();
+
+    if (resolutionPhotoBase64.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Evidencia fotográfica obligatoria',
+        'message':
+            'Para cerrar el reporte es obligatorio añadir una foto del trabajo terminado.',
+      });
+    }
+
+    final closedTicket = await repository.closeTicket(
+      ticketId: id,
+      closer: closer,
+      resolutionPhotoBase64: resolutionPhotoBase64,
+      resolutionNotes: resolutionNotes,
+    );
+
+    if (closedTicket == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado',
+      });
+    }
+
+    final jefeEmail =
+        await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+    final notifiedRecipients = await mailtrapService.sendReportClosedEmails(
+      ticket: closedTicket,
+      closerName: closer.fullName,
+      closerEmail: closer.email,
+      jefeEmailOverride: jefeEmail,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'ticket': closedTicket.toJson(),
+      'mailtrapNotified': notifiedRecipients,
+    });
+  }
+
+  Future<Response> _handleListEmailLogs(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final logs = await repository.listEmailLogs();
+    return _jsonResponse(200, <String, Object?>{
+      'emailLogs': logs.map((l) => l.toJson()).toList(),
+    });
+  }
+
+  JwtClaims? _authenticate(Request request) {
+    final authHeader = request.headers['authorization'] ??
+        request.headers['Authorization'] ??
+        '';
+    if (!authHeader.startsWith('Bearer ')) {
+      return null;
+    }
+    final token = authHeader.substring('Bearer '.length).trim();
+    return jwtService.verifyToken(token);
+  }
+
+  Future<Map<String, dynamic>> _readJsonBody(Request request) async {
+    final raw = await request.readAsString();
+    if (raw.trim().isEmpty) return <String, dynamic>{};
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  Response _unauthorizedResponse() => _jsonResponse(401, <String, Object?>{
+        'error': 'No autorizado',
+        'message': 'Tu sesión ha expirado o el token JWT no es válido.',
+      });
+
+  Response _forbiddenResponse(String message) =>
+      _jsonResponse(403, <String, Object?>{
+        'error': 'Acceso denegado',
+        'message': message,
+      });
+
+  Response _jsonResponse(int statusCode, Map<String, Object?> body) {
+    return Response(
+      statusCode,
+      body: jsonEncode(body),
+      headers: const <String, String>{
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+    );
+  }
+}

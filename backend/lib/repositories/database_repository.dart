@@ -1,0 +1,1349 @@
+import 'package:postgres/postgres.dart';
+
+import '../config/env_config.dart';
+import '../models/backend_models.dart';
+import '../security/password_hasher.dart';
+
+/// Abstract contract for UDI ESCOM persistence operations (PostgreSQL).
+abstract class DatabaseRepository {
+  /// Initializes schema or seed accounts if needed.
+  Future<void> initialize();
+
+  /// Finds a user by institutional email.
+  Future<UserRecord?> findUserByEmail(String email);
+
+  /// Finds a user by unique ID.
+  Future<UserRecord?> findUserById(String id);
+
+  /// Finds a user by boleta or employee identifier.
+  Future<UserRecord?> findUserByIdentifier(String identifier);
+
+  /// Creates a new user with a BCrypt password hash.
+  Future<UserRecord> createUser({
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    String? phone,
+    String? avatarUrl,
+  });
+
+  /// Updates profile attributes for an existing user (RF1).
+  Future<UserRecord?> updateUserProfile({
+    required String userId,
+    String? fullName,
+    String? phone,
+    String? avatarUrl,
+    String? passwordHash,
+  });
+
+  /// Lists active users filtered by [role], including their active ticket count.
+  Future<List<UserRecord>> listUsersByRole(String role);
+
+  /// Gets the primary `jefe_udi` email for notifications.
+  Future<String> getPrimaryJefeEmail(String fallbackEmail);
+
+  /// Retrieves the global internet outage banner state.
+  Future<SystemAlertRecord> getSystemAlert();
+
+  /// Updates the global internet outage banner state (`jefe_udi` only).
+  Future<SystemAlertRecord> updateSystemAlert({
+    required bool internetOutageActive,
+    required String outageMessage,
+    required String updatedByUserId,
+  });
+
+  /// Lists tickets visible to a user according to their role and optional filters.
+  Future<List<TicketRecord>> listTickets({
+    required String requesterId,
+    required String requesterRole,
+    String? statusFilter,
+    String? typeFilter,
+    String? searchQuery,
+  });
+
+  /// Finds a single ticket by ID.
+  Future<TicketRecord?> findTicketById(String ticketId);
+
+  /// Finds a ticket by client temporary ID (used for offline sync idempotency).
+  Future<TicketRecord?> findTicketByClientTempId(String clientTempId);
+
+  /// Creates a new ticket report.
+  Future<TicketRecord> createTicket({
+    required String type,
+    required String title,
+    required String description,
+    required UserRecord creator,
+    String? clientTempId,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+    bool createdOffline = false,
+  });
+
+  /// Updates editable fields of an open ticket (RF2 CRUD Update).
+  Future<TicketRecord?> updateTicketDetails({
+    required String ticketId,
+    required String title,
+    required String description,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+  });
+
+  /// Deletes a ticket by ID (RF2 CRUD Delete).
+  Future<bool> deleteTicket(String ticketId);
+
+  /// Manually assigns a ticket to a UDI worker (`trabajador_udi`).
+  Future<TicketRecord?> assignTicketToWorker({
+    required String ticketId,
+    required UserRecord worker,
+    required String actorUserId,
+    required String actorName,
+    bool isAutoAssigned = false,
+  });
+
+  /// Automatically selects the `trabajador_udi` with the lowest active ticket
+  /// workload (Round-Robin tie-breaker) and assigns [ticketId] to them.
+  Future<TicketRecord?> autoAssignTicketToLeastLoadedWorker({
+    required String ticketId,
+    required String actorUserId,
+    required String actorName,
+  });
+
+  /// Automatically assigns all unassigned (`abierto`) tickets across available
+  /// UDI workers balanced by lowest active workload.
+  Future<List<TicketRecord>> autoAssignAllPendingTickets({
+    required String actorUserId,
+    required String actorName,
+  });
+
+  /// Assigns a ticket to a social service student (`servicio_social`).
+  Future<TicketRecord?> assignTicketToSocialService({
+    required String ticketId,
+    required UserRecord socialServiceStudent,
+    required String actorUserId,
+    required String actorName,
+  });
+
+  /// Closes a ticket with a mandatory photo of the finished work.
+  Future<TicketRecord?> closeTicket({
+    required String ticketId,
+    required UserRecord closer,
+    required String resolutionPhotoBase64,
+    String? resolutionNotes,
+  });
+
+  /// Stores an email dispatch record in `email_logs`.
+  Future<void> logEmail({
+    required String eventType,
+    required List<String> recipients,
+    required String subject,
+    required String deliveryStatus,
+    String? ticketId,
+    String? errorMessage,
+  });
+
+  /// Lists email delivery logs for auditing.
+  Future<List<EmailLogRecord>> listEmailLogs();
+}
+
+/// PostgreSQL implementation of [DatabaseRepository] for production servers.
+class PostgresDatabaseRepository implements DatabaseRepository {
+  /// Creates a [PostgresDatabaseRepository] using [EnvConfig].
+  PostgresDatabaseRepository({required this.config});
+
+  final EnvConfig config;
+  PostgreSQLConnection? _connection;
+  int _roundRobinCursor = 0;
+
+  PostgreSQLConnection get _db {
+    final conn = _connection;
+    if (conn == null || conn.isClosed) {
+      throw StateError('La conexión a PostgreSQL no está abierta.');
+    }
+    return conn;
+  }
+
+  @override
+  Future<void> initialize() async {
+    final conn = PostgreSQLConnection(
+      config.dbHost,
+      config.dbPort,
+      config.dbName,
+      username: config.dbUser,
+      password: config.dbPassword,
+      useSSL: config.dbUseSsl,
+    );
+    await conn.open();
+    _connection = conn;
+  }
+
+  @override
+  Future<UserRecord?> findUserByEmail(String email) async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*,
+        (SELECT COUNT(*) FROM tickets t
+         WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+           AND t.status <> 'cerrado') AS active_count
+      FROM users u
+      WHERE LOWER(u.email) = LOWER(@email) AND u.is_active = TRUE
+      LIMIT 1
+      ''',
+      substitutionValues: <String, Object?>{'email': email.trim()},
+    );
+    if (rows.isEmpty) return null;
+    return _mapUserRow(rows.first);
+  }
+
+  @override
+  Future<UserRecord?> findUserById(String id) async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*,
+        (SELECT COUNT(*) FROM tickets t
+         WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+           AND t.status <> 'cerrado') AS active_count
+      FROM users u
+      WHERE u.id = @id AND u.is_active = TRUE
+      LIMIT 1
+      ''',
+      substitutionValues: <String, Object?>{'id': id},
+    );
+    if (rows.isEmpty) return null;
+    return _mapUserRow(rows.first);
+  }
+
+  @override
+  Future<UserRecord?> findUserByIdentifier(String identifier) async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*, 0 AS active_count
+      FROM users u
+      WHERE LOWER(u.identifier) = LOWER(@identifier)
+      LIMIT 1
+      ''',
+      substitutionValues: <String, Object?>{'identifier': identifier.trim()},
+    );
+    if (rows.isEmpty) return null;
+    return _mapUserRow(rows.first);
+  }
+
+  @override
+  Future<UserRecord> createUser({
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    String? phone,
+    String? avatarUrl,
+  }) async {
+    final id = 'usr_${DateTime.now().microsecondsSinceEpoch}';
+    final now = DateTime.now().toUtc();
+    await _db.query(
+      '''
+      INSERT INTO users (id, identifier, full_name, email, password_hash, role, phone, avatar_url, created_at, updated_at)
+      VALUES (@id, @identifier, @fullName, @email, @passwordHash, @role, @phone, @avatarUrl, @now, @now)
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': id,
+        'identifier': identifier.trim(),
+        'fullName': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'passwordHash': passwordHash,
+        'role': role,
+        'phone': phone,
+        'avatarUrl': avatarUrl,
+        'now': now,
+      },
+    );
+    return UserRecord(
+      id: id,
+      identifier: identifier.trim(),
+      fullName: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      passwordHash: passwordHash,
+      role: role,
+      phone: phone,
+      avatarUrl: avatarUrl,
+      createdAt: now,
+    );
+  }
+
+  @override
+  Future<UserRecord?> updateUserProfile({
+    required String userId,
+    String? fullName,
+    String? phone,
+    String? avatarUrl,
+    String? passwordHash,
+  }) async {
+    final current = await findUserById(userId);
+    if (current == null) return null;
+
+    final updatedName = fullName?.trim().isNotEmpty == true
+        ? fullName!.trim()
+        : current.fullName;
+    final updatedPhone = phone ?? current.phone;
+    final updatedAvatar = avatarUrl ?? current.avatarUrl;
+    final updatedHash = passwordHash ?? current.passwordHash;
+
+    await _db.query(
+      '''
+      UPDATE users
+      SET full_name = @fullName,
+          phone = @phone,
+          avatar_url = @avatarUrl,
+          password_hash = @passwordHash,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': userId,
+        'fullName': updatedName,
+        'phone': updatedPhone,
+        'avatarUrl': updatedAvatar,
+        'passwordHash': updatedHash,
+      },
+    );
+
+    return findUserById(userId);
+  }
+
+  @override
+  Future<List<UserRecord>> listUsersByRole(String role) async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*,
+        (SELECT COUNT(*) FROM tickets t
+         WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+           AND t.status <> 'cerrado') AS active_count
+      FROM users u
+      WHERE u.role = @role AND u.is_active = TRUE
+      ORDER BY active_count ASC, u.full_name ASC
+      ''',
+      substitutionValues: <String, Object?>{'role': role},
+    );
+    return rows.map(_mapUserRow).toList();
+  }
+
+  @override
+  Future<String> getPrimaryJefeEmail(String fallbackEmail) async {
+    final jefes = await listUsersByRole(UserRoles.jefeUdi);
+    if (jefes.isNotEmpty) {
+      return jefes.first.email;
+    }
+    return fallbackEmail;
+  }
+
+  @override
+  Future<SystemAlertRecord> getSystemAlert() async {
+    final rows = await _db.mappedResultsQuery(
+      'SELECT * FROM system_alerts WHERE id = 1 LIMIT 1',
+    );
+    if (rows.isEmpty) {
+      return SystemAlertRecord(
+        internetOutageActive: false,
+        outageMessage:
+            'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla.',
+        updatedAt: DateTime.now().toUtc(),
+      );
+    }
+    final map = rows.first['system_alerts'] ?? rows.first.values.first;
+    return SystemAlertRecord(
+      internetOutageActive: map['internet_outage_active'] as bool? ?? false,
+      outageMessage: map['outage_message'] as String? ?? '',
+      updatedBy: map['updated_by'] as String?,
+      updatedAt: (map['updated_at'] as DateTime?)?.toUtc() ??
+          DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<SystemAlertRecord> updateSystemAlert({
+    required bool internetOutageActive,
+    required String outageMessage,
+    required String updatedByUserId,
+  }) async {
+    await _db.query(
+      '''
+      INSERT INTO system_alerts (id, internet_outage_active, outage_message, updated_by, updated_at)
+      VALUES (1, @active, @msg, @updatedBy, NOW())
+      ON CONFLICT (id) DO UPDATE
+      SET internet_outage_active = @active,
+          outage_message = @msg,
+          updated_by = @updatedBy,
+          updated_at = NOW()
+      ''',
+      substitutionValues: <String, Object?>{
+        'active': internetOutageActive,
+        'msg': outageMessage,
+        'updatedBy': updatedByUserId,
+      },
+    );
+    return getSystemAlert();
+  }
+
+  @override
+  Future<List<TicketRecord>> listTickets({
+    required String requesterId,
+    required String requesterRole,
+    String? statusFilter,
+    String? typeFilter,
+    String? searchQuery,
+  }) async {
+    final conditions = <String>['1 = 1'];
+    final values = <String, Object?>{};
+
+    if (requesterRole == UserRoles.alumno) {
+      conditions.add('created_by_id = @requesterId');
+      values['requesterId'] = requesterId;
+    } else if (requesterRole == UserRoles.trabajadorUdi) {
+      conditions.add('assigned_worker_id = @requesterId');
+      values['requesterId'] = requesterId;
+    } else if (requesterRole == UserRoles.servicioSocial) {
+      conditions.add('assigned_social_service_id = @requesterId');
+      values['requesterId'] = requesterId;
+    }
+
+    if (statusFilter != null && statusFilter.isNotEmpty) {
+      conditions.add('status = @status');
+      values['status'] = statusFilter;
+    }
+    if (typeFilter != null && typeFilter.isNotEmpty) {
+      conditions.add('type = @type');
+      values['type'] = typeFilter;
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      conditions.add(
+        '(LOWER(folio) LIKE @q OR LOWER(title) LIKE @q OR LOWER(description) LIKE @q OR LOWER(created_by_boleta) LIKE @q)',
+      );
+      values['q'] = '%${searchQuery.trim().toLowerCase()}%';
+    }
+
+    final sql = '''
+      SELECT * FROM tickets
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY created_at DESC
+    ''';
+
+    final rows = await _db.mappedResultsQuery(sql, substitutionValues: values);
+    return rows.map(_mapTicketRow).toList();
+  }
+
+  @override
+  Future<TicketRecord?> findTicketById(String ticketId) async {
+    final rows = await _db.mappedResultsQuery(
+      'SELECT * FROM tickets WHERE id = @id LIMIT 1',
+      substitutionValues: <String, Object?>{'id': ticketId},
+    );
+    if (rows.isEmpty) return null;
+    return _mapTicketRow(rows.first);
+  }
+
+  @override
+  Future<TicketRecord?> findTicketByClientTempId(String clientTempId) async {
+    final rows = await _db.mappedResultsQuery(
+      'SELECT * FROM tickets WHERE client_temp_id = @tempId LIMIT 1',
+      substitutionValues: <String, Object?>{'tempId': clientTempId},
+    );
+    if (rows.isEmpty) return null;
+    return _mapTicketRow(rows.first);
+  }
+
+  @override
+  Future<TicketRecord> createTicket({
+    required String type,
+    required String title,
+    required String description,
+    required UserRecord creator,
+    String? clientTempId,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+    bool createdOffline = false,
+  }) async {
+    if (clientTempId != null && clientTempId.isNotEmpty) {
+      final existing = await findTicketByClientTempId(clientTempId);
+      if (existing != null) return existing;
+    }
+
+    final now = DateTime.now().toUtc();
+    final id = 'tkt_${now.microsecondsSinceEpoch}';
+    final suffix = (now.millisecondsSinceEpoch % 100000).toString().padLeft(5, '0');
+    final folio = 'UDI-${now.year}-$suffix';
+    final isEmailRequest = type == TicketTypes.perdidaCorreo;
+
+    await _db.query(
+      '''
+      INSERT INTO tickets (
+        id, folio, client_temp_id, type, status, title, description,
+        laboratory, equipment_code, institutional_email_requested,
+        problem_photo_base64, created_by_id, created_by_name,
+        created_by_email, created_by_boleta, created_offline,
+        created_at, updated_at
+      ) VALUES (
+        @id, @folio, @clientTempId, @type, 'abierto', @title, @description,
+        @laboratory, @equipmentCode, @isEmailRequest,
+        @problemPhotoBase64, @createdById, @createdByName,
+        @createdByEmail, @createdByBoleta, @createdOffline,
+        @now, @now
+      )
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': id,
+        'folio': folio,
+        'clientTempId': clientTempId,
+        'type': type,
+        'title': title,
+        'description': description,
+        'laboratory': laboratory,
+        'equipmentCode': equipmentCode,
+        'isEmailRequest': isEmailRequest,
+        'problemPhotoBase64': problemPhotoBase64,
+        'createdById': creator.id,
+        'createdByName': creator.fullName,
+        'createdByEmail': creator.email,
+        'createdByBoleta': creator.identifier,
+        'createdOffline': createdOffline,
+        'now': now,
+      },
+    );
+
+    return (await findTicketById(id))!;
+  }
+
+  @override
+  Future<TicketRecord?> updateTicketDetails({
+    required String ticketId,
+    required String title,
+    required String description,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE tickets
+      SET title = @title,
+          description = @description,
+          laboratory = @laboratory,
+          equipment_code = @equipmentCode,
+          problem_photo_base64 = COALESCE(@problemPhotoBase64, problem_photo_base64),
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': ticketId,
+        'title': title,
+        'description': description,
+        'laboratory': laboratory,
+        'equipmentCode': equipmentCode,
+        'problemPhotoBase64': problemPhotoBase64,
+      },
+    );
+    return findTicketById(ticketId);
+  }
+
+  @override
+  Future<bool> deleteTicket(String ticketId) async {
+    final affected = await _db.execute(
+      'DELETE FROM tickets WHERE id = @id',
+      substitutionValues: <String, Object?>{'id': ticketId},
+    );
+    return affected > 0;
+  }
+
+  @override
+  Future<TicketRecord?> assignTicketToWorker({
+    required String ticketId,
+    required UserRecord worker,
+    required String actorUserId,
+    required String actorName,
+    bool isAutoAssigned = false,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE tickets
+      SET assigned_worker_id = @workerId,
+          assigned_worker_name = @workerName,
+          status = CASE WHEN status = 'abierto' THEN 'asignado_trabajador' ELSE status END,
+          assigned_at = COALESCE(assigned_at, NOW()),
+          updated_at = NOW()
+      WHERE id = @id AND status <> 'cerrado'
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': ticketId,
+        'workerId': worker.id,
+        'workerName': worker.fullName,
+      },
+    );
+    return findTicketById(ticketId);
+  }
+
+  @override
+  Future<TicketRecord?> autoAssignTicketToLeastLoadedWorker({
+    required String ticketId,
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    final workers = await listUsersByRole(UserRoles.trabajadorUdi);
+    if (workers.isEmpty) return null;
+
+    final minLoad = workers
+        .map((w) => w.activeAssignedTickets)
+        .reduce((a, b) => a < b ? a : b);
+    final candidates =
+        workers.where((w) => w.activeAssignedTickets == minLoad).toList();
+    final selected = candidates[_roundRobinCursor % candidates.length];
+    _roundRobinCursor++;
+
+    return assignTicketToWorker(
+      ticketId: ticketId,
+      worker: selected,
+      actorUserId: actorUserId,
+      actorName: actorName,
+      isAutoAssigned: true,
+    );
+  }
+
+  @override
+  Future<List<TicketRecord>> autoAssignAllPendingTickets({
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    final pending = await listTickets(
+      requesterId: actorUserId,
+      requesterRole: UserRoles.jefeUdi,
+      statusFilter: TicketStatuses.abierto,
+    );
+    final updated = <TicketRecord>[];
+    for (final ticket in pending) {
+      if (ticket.assignedWorkerId == null) {
+        final assigned = await autoAssignTicketToLeastLoadedWorker(
+          ticketId: ticket.id,
+          actorUserId: actorUserId,
+          actorName: actorName,
+        );
+        if (assigned != null) {
+          updated.add(assigned);
+        }
+      }
+    }
+    return updated;
+  }
+
+  @override
+  Future<TicketRecord?> assignTicketToSocialService({
+    required String ticketId,
+    required UserRecord socialServiceStudent,
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE tickets
+      SET assigned_social_service_id = @ssId,
+          assigned_social_service_name = @ssName,
+          status = 'asignado_servicio',
+          assigned_at = COALESCE(assigned_at, NOW()),
+          updated_at = NOW()
+      WHERE id = @id AND status <> 'cerrado'
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': ticketId,
+        'ssId': socialServiceStudent.id,
+        'ssName': socialServiceStudent.fullName,
+      },
+    );
+    return findTicketById(ticketId);
+  }
+
+  @override
+  Future<TicketRecord?> closeTicket({
+    required String ticketId,
+    required UserRecord closer,
+    required String resolutionPhotoBase64,
+    String? resolutionNotes,
+  }) async {
+    if (resolutionPhotoBase64.trim().isEmpty) {
+      throw ArgumentError(
+        'Para cerrar un ticket es obligatorio adjuntar la foto del trabajo terminado.',
+      );
+    }
+
+    await _db.query(
+      '''
+      UPDATE tickets
+      SET status = 'cerrado',
+          resolution_photo_base64 = @photo,
+          resolution_notes = @notes,
+          closed_by_id = @closerId,
+          closed_by_name = @closerName,
+          closed_by_email = @closerEmail,
+          closed_at = NOW(),
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': ticketId,
+        'photo': resolutionPhotoBase64.trim(),
+        'notes': resolutionNotes?.trim(),
+        'closerId': closer.id,
+        'closerName': closer.fullName,
+        'closerEmail': closer.email,
+      },
+    );
+    return findTicketById(ticketId);
+  }
+
+  @override
+  Future<void> logEmail({
+    required String eventType,
+    required List<String> recipients,
+    required String subject,
+    required String deliveryStatus,
+    String? ticketId,
+    String? errorMessage,
+  }) async {
+    await _db.query(
+      '''
+      INSERT INTO email_logs (ticket_id, event_type, recipients, subject, delivery_status, error_message, sent_at)
+      VALUES (@ticketId, @eventType, @recipients, @subject, @status, @error, NOW())
+      ''',
+      substitutionValues: <String, Object?>{
+        'ticketId': ticketId,
+        'eventType': eventType,
+        'recipients': recipients.join(', '),
+        'subject': subject,
+        'status': deliveryStatus,
+        'error': errorMessage,
+      },
+    );
+  }
+
+  @override
+  Future<List<EmailLogRecord>> listEmailLogs() async {
+    final rows = await _db.mappedResultsQuery(
+      'SELECT * FROM email_logs ORDER BY sent_at DESC LIMIT 100',
+    );
+    return rows.map((r) {
+      final map = r['email_logs'] ?? r.values.first;
+      return EmailLogRecord(
+        id: map['id'] as int,
+        ticketId: map['ticket_id'] as String?,
+        eventType: map['event_type'] as String,
+        recipients: (map['recipients'] as String)
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList(),
+        subject: map['subject'] as String,
+        deliveryStatus: map['delivery_status'] as String,
+        errorMessage: map['error_message'] as String?,
+        sentAt: (map['sent_at'] as DateTime).toUtc(),
+      );
+    }).toList();
+  }
+
+  UserRecord _mapUserRow(Map<String, Map<String, dynamic>> row) {
+    final u = row['users'] ?? row.values.first;
+    final extra = row[''] ?? <String, dynamic>{};
+    final activeRaw = extra['active_count'] ?? u['active_count'] ?? 0;
+    final activeCount = activeRaw is int
+        ? activeRaw
+        : int.tryParse(activeRaw.toString()) ?? 0;
+
+    return UserRecord(
+      id: u['id'] as String,
+      identifier: u['identifier'] as String,
+      fullName: u['full_name'] as String,
+      email: u['email'] as String,
+      passwordHash: u['password_hash'] as String,
+      role: u['role'] as String,
+      avatarUrl: u['avatar_url'] as String?,
+      phone: u['phone'] as String?,
+      isActive: u['is_active'] as bool? ?? true,
+      createdAt: (u['created_at'] as DateTime?)?.toUtc() ??
+          DateTime.now().toUtc(),
+      activeAssignedTickets: activeCount,
+    );
+  }
+
+  TicketRecord _mapTicketRow(Map<String, Map<String, dynamic>> row) {
+    final t = row['tickets'] ?? row.values.first;
+    return TicketRecord(
+      id: t['id'] as String,
+      folio: t['folio'] as String,
+      clientTempId: t['client_temp_id'] as String?,
+      type: t['type'] as String,
+      status: t['status'] as String,
+      title: t['title'] as String,
+      description: t['description'] as String,
+      laboratory: t['laboratory'] as String?,
+      equipmentCode: t['equipment_code'] as String?,
+      institutionalEmailRequested:
+          t['institutional_email_requested'] as bool? ?? false,
+      problemPhotoBase64: t['problem_photo_base64'] as String?,
+      resolutionPhotoBase64: t['resolution_photo_base64'] as String?,
+      resolutionNotes: t['resolution_notes'] as String?,
+      createdById: t['created_by_id'] as String,
+      createdByName: t['created_by_name'] as String,
+      createdByEmail: t['created_by_email'] as String,
+      createdByBoleta: t['created_by_boleta'] as String,
+      assignedWorkerId: t['assigned_worker_id'] as String?,
+      assignedWorkerName: t['assigned_worker_name'] as String?,
+      assignedSocialServiceId: t['assigned_social_service_id'] as String?,
+      assignedSocialServiceName: t['assigned_social_service_name'] as String?,
+      closedById: t['closed_by_id'] as String?,
+      closedByName: t['closed_by_name'] as String?,
+      closedByEmail: t['closed_by_email'] as String?,
+      createdOffline: t['created_offline'] as bool? ?? false,
+      createdAt: (t['created_at'] as DateTime).toUtc(),
+      assignedAt: (t['assigned_at'] as DateTime?)?.toUtc(),
+      closedAt: (t['closed_at'] as DateTime?)?.toUtc(),
+      updatedAt: (t['updated_at'] as DateTime).toUtc(),
+    );
+  }
+}
+
+/// In-memory seeded implementation of [DatabaseRepository] used for unit tests
+/// and fallback resilience when PostgreSQL is offline during local development.
+class InMemoryDatabaseRepository implements DatabaseRepository {
+  /// Creates an [InMemoryDatabaseRepository].
+  InMemoryDatabaseRepository({PasswordHasher? hasher})
+      : _hasher = hasher ?? const PasswordHasher(logRounds: 10);
+
+  final PasswordHasher _hasher;
+  final Map<String, UserRecord> _usersById = <String, UserRecord>{};
+  final Map<String, TicketRecord> _ticketsById = <String, TicketRecord>{};
+  final List<EmailLogRecord> _emailLogs = <EmailLogRecord>[];
+
+  SystemAlertRecord _systemAlert = SystemAlertRecord(
+    internetOutageActive: false,
+    outageMessage:
+        'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+    updatedAt: DateTime.now().toUtc(),
+  );
+
+  int _folioCounter = 1;
+  int _roundRobinCursor = 0;
+
+  @override
+  Future<void> initialize() async {
+    if (_usersById.isNotEmpty) return;
+
+    final now = DateTime.now().toUtc();
+    final defaultPassHash = _hasher.hashPassword('EscomUdi2027!');
+
+    final seedUsers = <UserRecord>[
+      UserRecord(
+        id: 'usr_jefe_1',
+        identifier: 'EMP-UDI-001',
+        fullName: 'M. en C. Roberto Salazar (Jefe UDI)',
+        email: 'jefe.udi@escom.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.jefeUdi,
+        phone: '5557296000 ext 52001',
+        createdAt: now,
+      ),
+      UserRecord(
+        id: 'usr_trab_1',
+        identifier: 'EMP-UDI-101',
+        fullName: 'Ing. Carlos Méndez (Trabajador UDI)',
+        email: 'carlos.udi@escom.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.trabajadorUdi,
+        phone: '5557296000 ext 52011',
+        createdAt: now,
+      ),
+      UserRecord(
+        id: 'usr_trab_2',
+        identifier: 'EMP-UDI-102',
+        fullName: 'Ing. Laura Gómez (Trabajadora UDI)',
+        email: 'laura.udi@escom.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.trabajadorUdi,
+        phone: '5557296000 ext 52012',
+        createdAt: now,
+      ),
+      UserRecord(
+        id: 'usr_ss_1',
+        identifier: '2022630101',
+        fullName: 'Diego Hernández (Servicio Social UDI)',
+        email: 'dhernandez2201@alumno.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.servicioSocial,
+        phone: '5512345678',
+        createdAt: now,
+      ),
+      UserRecord(
+        id: 'usr_ss_2',
+        identifier: '2022630102',
+        fullName: 'Valeria Torres (Servicio Social UDI)',
+        email: 'vtorres2202@alumno.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.servicioSocial,
+        phone: '5587654321',
+        createdAt: now,
+      ),
+      UserRecord(
+        id: 'usr_alum_1',
+        identifier: '2024630555',
+        fullName: 'Alejandro Ramírez (Alumno ESCOM)',
+        email: 'aramirez2405@alumno.ipn.mx',
+        passwordHash: defaultPassHash,
+        role: UserRoles.alumno,
+        phone: '5544332211',
+        createdAt: now,
+      ),
+    ];
+
+    for (final user in seedUsers) {
+      _usersById[user.id] = user;
+    }
+
+    // Seed sample tickets
+    await createTicket(
+      type: TicketTypes.malFuncionamiento,
+      title: 'Equipo no enciende fuente de poder en Lab 2',
+      description:
+          'La computadora PC-08 del Laboratorio 2 de Redes no da video ni enciende el LED frontal.',
+      laboratory: 'Laboratorio 2 - Edificio de Laboratorios',
+      equipmentCode: 'PC-08',
+      creator: seedUsers.last,
+    );
+
+    await createTicket(
+      type: TicketTypes.perdidaCorreo,
+      title: 'Solicitud de Correo Institucional (@alumno.ipn.mx)',
+      description:
+          'Solicito recuperación/acceso a mi correo institucional por pérdida de credenciales y cambio de dispositivo.',
+      creator: seedUsers.last,
+    );
+  }
+
+  int _countActiveTicketsForUser(String userId) {
+    return _ticketsById.values.where((t) {
+      if (t.status == TicketStatuses.cerrado) return false;
+      return t.assignedWorkerId == userId ||
+          t.assignedSocialServiceId == userId;
+    }).length;
+  }
+
+  UserRecord _withLiveTicketCount(UserRecord user) {
+    return user.copyWith(
+      activeAssignedTickets: _countActiveTicketsForUser(user.id),
+    );
+  }
+
+  @override
+  Future<UserRecord?> findUserByEmail(String email) async {
+    final normalized = email.trim().toLowerCase();
+    for (final u in _usersById.values) {
+      if (u.isActive && u.email.toLowerCase() == normalized) {
+        return _withLiveTicketCount(u);
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<UserRecord?> findUserById(String id) async {
+    final user = _usersById[id];
+    if (user == null || !user.isActive) return null;
+    return _withLiveTicketCount(user);
+  }
+
+  @override
+  Future<UserRecord?> findUserByIdentifier(String identifier) async {
+    final normalized = identifier.trim().toLowerCase();
+    for (final u in _usersById.values) {
+      if (u.identifier.toLowerCase() == normalized) {
+        return _withLiveTicketCount(u);
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<UserRecord> createUser({
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    String? phone,
+    String? avatarUrl,
+  }) async {
+    final id = 'usr_${_usersById.length + 1}_${DateTime.now().millisecondsSinceEpoch}';
+    final user = UserRecord(
+      id: id,
+      identifier: identifier.trim(),
+      fullName: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      passwordHash: passwordHash,
+      role: role,
+      phone: phone,
+      avatarUrl: avatarUrl,
+      createdAt: DateTime.now().toUtc(),
+    );
+    _usersById[id] = user;
+    return user;
+  }
+
+  @override
+  Future<UserRecord?> updateUserProfile({
+    required String userId,
+    String? fullName,
+    String? phone,
+    String? avatarUrl,
+    String? passwordHash,
+  }) async {
+    final existing = _usersById[userId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      fullName: fullName?.trim().isNotEmpty == true ? fullName!.trim() : null,
+      phone: phone,
+      avatarUrl: avatarUrl,
+      passwordHash: passwordHash,
+    );
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<List<UserRecord>> listUsersByRole(String role) async {
+    final list = _usersById.values
+        .where((u) => u.isActive && u.role == role)
+        .map(_withLiveTicketCount)
+        .toList();
+    list.sort((a, b) {
+      final cmp =
+          a.activeAssignedTickets.compareTo(b.activeAssignedTickets);
+      if (cmp != 0) return cmp;
+      return a.fullName.compareTo(b.fullName);
+    });
+    return list;
+  }
+
+  @override
+  Future<String> getPrimaryJefeEmail(String fallbackEmail) async {
+    final jefes = await listUsersByRole(UserRoles.jefeUdi);
+    return jefes.isNotEmpty ? jefes.first.email : fallbackEmail;
+  }
+
+  @override
+  Future<SystemAlertRecord> getSystemAlert() async => _systemAlert;
+
+  @override
+  Future<SystemAlertRecord> updateSystemAlert({
+    required bool internetOutageActive,
+    required String outageMessage,
+    required String updatedByUserId,
+  }) async {
+    _systemAlert = SystemAlertRecord(
+      internetOutageActive: internetOutageActive,
+      outageMessage: outageMessage,
+      updatedBy: updatedByUserId,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    return _systemAlert;
+  }
+
+  @override
+  Future<List<TicketRecord>> listTickets({
+    required String requesterId,
+    required String requesterRole,
+    String? statusFilter,
+    String? typeFilter,
+    String? searchQuery,
+  }) async {
+    final q = searchQuery?.trim().toLowerCase() ?? '';
+    final filtered = _ticketsById.values.where((ticket) {
+      if (requesterRole == UserRoles.alumno &&
+          ticket.createdById != requesterId) {
+        return false;
+      }
+      if (requesterRole == UserRoles.trabajadorUdi &&
+          ticket.assignedWorkerId != requesterId) {
+        return false;
+      }
+      if (requesterRole == UserRoles.servicioSocial &&
+          ticket.assignedSocialServiceId != requesterId) {
+        return false;
+      }
+      if (statusFilter != null &&
+          statusFilter.isNotEmpty &&
+          ticket.status != statusFilter) {
+        return false;
+      }
+      if (typeFilter != null &&
+          typeFilter.isNotEmpty &&
+          ticket.type != typeFilter) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final match = ticket.folio.toLowerCase().contains(q) ||
+            ticket.title.toLowerCase().contains(q) ||
+            ticket.description.toLowerCase().contains(q) ||
+            ticket.createdByBoleta.toLowerCase().contains(q) ||
+            (ticket.laboratory?.toLowerCase().contains(q) ?? false);
+        if (!match) return false;
+      }
+      return true;
+    }).toList();
+
+    filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return filtered;
+  }
+
+  @override
+  Future<TicketRecord?> findTicketById(String ticketId) async =>
+      _ticketsById[ticketId];
+
+  @override
+  Future<TicketRecord?> findTicketByClientTempId(String clientTempId) async {
+    for (final t in _ticketsById.values) {
+      if (t.clientTempId == clientTempId) return t;
+    }
+    return null;
+  }
+
+  @override
+  Future<TicketRecord> createTicket({
+    required String type,
+    required String title,
+    required String description,
+    required UserRecord creator,
+    String? clientTempId,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+    bool createdOffline = false,
+  }) async {
+    if (clientTempId != null && clientTempId.isNotEmpty) {
+      final existing = await findTicketByClientTempId(clientTempId);
+      if (existing != null) return existing;
+    }
+
+    final now = DateTime.now().toUtc();
+    final seq = (_folioCounter++).toString().padLeft(4, '0');
+    final id = 'tkt_${now.microsecondsSinceEpoch}_$seq';
+    final folio = 'UDI-${now.year}-$seq';
+
+    final ticket = TicketRecord(
+      id: id,
+      folio: folio,
+      clientTempId: clientTempId,
+      type: type,
+      status: TicketStatuses.abierto,
+      title: title.trim(),
+      description: description.trim(),
+      laboratory: laboratory?.trim(),
+      equipmentCode: equipmentCode?.trim(),
+      institutionalEmailRequested: type == TicketTypes.perdidaCorreo,
+      problemPhotoBase64: problemPhotoBase64,
+      createdById: creator.id,
+      createdByName: creator.fullName,
+      createdByEmail: creator.email,
+      createdByBoleta: creator.identifier,
+      createdOffline: createdOffline,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    _ticketsById[id] = ticket;
+    return ticket;
+  }
+
+  @override
+  Future<TicketRecord?> updateTicketDetails({
+    required String ticketId,
+    required String title,
+    required String description,
+    String? laboratory,
+    String? equipmentCode,
+    String? problemPhotoBase64,
+  }) async {
+    final existing = _ticketsById[ticketId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      title: title.trim(),
+      description: description.trim(),
+      laboratory: laboratory?.trim(),
+      equipmentCode: equipmentCode?.trim(),
+      problemPhotoBase64: problemPhotoBase64,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _ticketsById[ticketId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<bool> deleteTicket(String ticketId) async {
+    return _ticketsById.remove(ticketId) != null;
+  }
+
+  @override
+  Future<TicketRecord?> assignTicketToWorker({
+    required String ticketId,
+    required UserRecord worker,
+    required String actorUserId,
+    required String actorName,
+    bool isAutoAssigned = false,
+  }) async {
+    final existing = _ticketsById[ticketId];
+    if (existing == null || existing.status == TicketStatuses.cerrado) {
+      return null;
+    }
+    final now = DateTime.now().toUtc();
+    final updated = existing.copyWith(
+      assignedWorkerId: worker.id,
+      assignedWorkerName: worker.fullName,
+      status: existing.status == TicketStatuses.abierto
+          ? TicketStatuses.asignadoTrabajador
+          : existing.status,
+      assignedAt: existing.assignedAt ?? now,
+      updatedAt: now,
+    );
+    _ticketsById[ticketId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<TicketRecord?> autoAssignTicketToLeastLoadedWorker({
+    required String ticketId,
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    final workers = await listUsersByRole(UserRoles.trabajadorUdi);
+    if (workers.isEmpty) return null;
+
+    final minLoad = workers
+        .map((w) => w.activeAssignedTickets)
+        .reduce((a, b) => a < b ? a : b);
+    final candidates =
+        workers.where((w) => w.activeAssignedTickets == minLoad).toList();
+    final chosen = candidates[_roundRobinCursor % candidates.length];
+    _roundRobinCursor++;
+
+    return assignTicketToWorker(
+      ticketId: ticketId,
+      worker: chosen,
+      actorUserId: actorUserId,
+      actorName: actorName,
+      isAutoAssigned: true,
+    );
+  }
+
+  @override
+  Future<List<TicketRecord>> autoAssignAllPendingTickets({
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    final unassigned = _ticketsById.values
+        .where(
+          (t) =>
+              t.status == TicketStatuses.abierto && t.assignedWorkerId == null,
+        )
+        .toList();
+    final results = <TicketRecord>[];
+    for (final ticket in unassigned) {
+      final assigned = await autoAssignTicketToLeastLoadedWorker(
+        ticketId: ticket.id,
+        actorUserId: actorUserId,
+        actorName: actorName,
+      );
+      if (assigned != null) {
+        results.add(assigned);
+      }
+    }
+    return results;
+  }
+
+  @override
+  Future<TicketRecord?> assignTicketToSocialService({
+    required String ticketId,
+    required UserRecord socialServiceStudent,
+    required String actorUserId,
+    required String actorName,
+  }) async {
+    final existing = _ticketsById[ticketId];
+    if (existing == null || existing.status == TicketStatuses.cerrado) {
+      return null;
+    }
+    final now = DateTime.now().toUtc();
+    final updated = existing.copyWith(
+      assignedSocialServiceId: socialServiceStudent.id,
+      assignedSocialServiceName: socialServiceStudent.fullName,
+      status: TicketStatuses.asignadoServicio,
+      assignedAt: existing.assignedAt ?? now,
+      updatedAt: now,
+    );
+    _ticketsById[ticketId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<TicketRecord?> closeTicket({
+    required String ticketId,
+    required UserRecord closer,
+    required String resolutionPhotoBase64,
+    String? resolutionNotes,
+  }) async {
+    if (resolutionPhotoBase64.trim().isEmpty) {
+      throw ArgumentError(
+        'Para cerrar un ticket es obligatorio adjuntar la foto del trabajo terminado.',
+      );
+    }
+    final existing = _ticketsById[ticketId];
+    if (existing == null) return null;
+
+    final now = DateTime.now().toUtc();
+    final updated = existing.copyWith(
+      status: TicketStatuses.cerrado,
+      resolutionPhotoBase64: resolutionPhotoBase64.trim(),
+      resolutionNotes: resolutionNotes?.trim() ??
+          'Incidencia atendida y cerrada con evidencia fotográfica.',
+      closedById: closer.id,
+      closedByName: closer.fullName,
+      closedByEmail: closer.email,
+      closedAt: now,
+      updatedAt: now,
+    );
+    _ticketsById[ticketId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> logEmail({
+    required String eventType,
+    required List<String> recipients,
+    required String subject,
+    required String deliveryStatus,
+    String? ticketId,
+    String? errorMessage,
+  }) async {
+    _emailLogs.insert(
+      0,
+      EmailLogRecord(
+        id: _emailLogs.length + 1,
+        ticketId: ticketId,
+        eventType: eventType,
+        recipients: recipients,
+        subject: subject,
+        deliveryStatus: deliveryStatus,
+        errorMessage: errorMessage,
+        sentAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  @override
+  Future<List<EmailLogRecord>> listEmailLogs() async =>
+      List<EmailLogRecord>.unmodifiable(_emailLogs);
+}
