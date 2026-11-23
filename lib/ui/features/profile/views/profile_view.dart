@@ -1,0 +1,333 @@
+import 'package:flutter/material.dart';
+
+import '../../../../config/app_env.dart';
+import '../../../core/theme/escom_theme.dart';
+import '../../auth/view_models/auth_view_model.dart';
+import '../../dashboard/view_models/tickets_view_model.dart';
+
+/// Implements RF1 Profile Management: View and edit personal data, avatar,
+/// account preferences (Light/Dark theme), BCrypt password update, Mailtrap
+/// audit log inspection, and secure JWT logout.
+class ProfileView extends StatefulWidget {
+  /// Creates a [ProfileView].
+  const ProfileView({
+    super.key,
+    required this.authViewModel,
+    required this.ticketsViewModel,
+  });
+
+  final AuthViewModel authViewModel;
+  final TicketsViewModel ticketsViewModel;
+
+  @override
+  State<ProfileView> createState() => _ProfileViewState();
+}
+
+class _ProfileViewState extends State<ProfileView> {
+  late TextEditingController _nameController;
+  late TextEditingController _phoneController;
+  final TextEditingController _newPasswordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final user = widget.authViewModel.currentUser;
+    _nameController = TextEditingController(text: user?.fullName ?? '');
+    _phoneController = TextEditingController(text: user?.phone ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    _newPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveProfile() async {
+    final newPass = _newPasswordController.text.trim();
+    if (newPass.isNotEmpty && newPass.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Si deseas cambiar tu contraseña, debe tener mínimo 8 caracteres.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final ok = await widget.authViewModel.updateProfile(
+      fullName: _nameController.text.trim(),
+      phone: _phoneController.text.trim(),
+      newPassword: newPass.isNotEmpty ? newPass : null,
+    );
+
+    if (ok && mounted) {
+      _newPasswordController.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Perfil y credenciales actualizados con éxito.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.authViewModel.currentUser;
+    if (user == null) return const SizedBox.shrink();
+
+    final roleColor = EscomTheme.colorForRole(user.role);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // User Identity Banner
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
+                    children: <Widget>[
+                      CircleAvatar(
+                        radius: 32,
+                        backgroundColor: roleColor.withOpacity(0.15),
+                        child: Text(
+                          user.fullName.isNotEmpty
+                              ? user.fullName[0].toUpperCase()
+                              : 'U',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: roleColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: roleColor.withOpacity(0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                user.role.displayName,
+                                style: TextStyle(
+                                  color: roleColor,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              user.fullName,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              '${user.email} • ID: ${user.identifier}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF64748B),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Edit Profile & BCrypt Password Form
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      const Text(
+                        'Gestión de Perfil y Seguridad (RF1)',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _nameController,
+                        decoration: const InputDecoration(
+                          labelText: 'Nombre Completo',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _phoneController,
+                        decoration: const InputDecoration(
+                          labelText: 'Teléfono / Extensión UDI',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _newPasswordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Nueva Contraseña (Opcional • Se cifrará con BCrypt)',
+                          prefixIcon: Icon(Icons.lock_reset_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Modo Oscuro (Preferencia de Cuenta)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                        value:
+                            widget.authViewModel.themeMode == ThemeMode.dark,
+                        onChanged: (_) =>
+                            widget.authViewModel.toggleThemeMode(),
+                      ),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: _saveProfile,
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text('Actualizar Datos del Perfil'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // Environment & Mailtrap Audit Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.security_rounded,
+                            color: EscomTheme.escomBlue,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Configuración de Entorno (../.env) y Bitácora Mailtrap',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '• Servidor PostgreSQL API: ${AppEnv.apiBaseUrl}\n'
+                        '• Host SMTP Mailtrap: ${AppEnv.mailtrapHost}\n'
+                        '• Remitente Institucional: ${AppEnv.mailtrapFromEmail}\n'
+                        '• Correo Jefe UDI: ${AppEnv.jefeUdiEmail}\n'
+                        '• Factor de Costo BCrypt: ${AppEnv.bcryptCost} rondas logarítmicas',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.45,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                      if (widget.ticketsViewModel.mailtrapLogs
+                          .isNotEmpty) ...<Widget>[
+                        const Divider(height: 22),
+                        const Text(
+                          'Últimos Correos Enviados vía Mailtrap:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...widget.ticketsViewModel.mailtrapLogs
+                            .take(4)
+                            .map((log) {
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  log.subject,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Destinatarios: ${log.recipients.join(", ")}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Secure Logout Button
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: EscomTheme.outageAlertRed,
+                  side: const BorderSide(color: EscomTheme.outageAlertRed),
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+                onPressed: widget.authViewModel.logout,
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Cerrar Sesión Segura (Eliminar Token JWT)'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
