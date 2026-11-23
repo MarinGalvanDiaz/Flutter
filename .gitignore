@@ -1,0 +1,70 @@
+# ============================================================================
+# UDI ESCOM - Gestión de Incidencias (Flutter + Dart Backend)
+# Archivo .gitignore para dependencias, artefactos de compilación y secretos
+# ============================================================================
+
+# --- Secretos y Variables de Entorno (DENTRO Y FUERA DEL REPOSITORIO) ---
+.env
+../.env
+*.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+
+# --- Dependencias y Herramientas de Dart / Flutter ---
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+flutter_export_environment.sh
+Generated.xcconfig
+ephemeral/
+app.flx
+app.zip
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# --- Dependencias del Backend ---
+backend/.dart_tool/
+backend/build/
+backend/.packages
+backend/uploads/
+
+# --- Android / Gradle ---
+android/.gradle/
+android/captures/
+android/gradlew
+android/gradlew.bat
+android/local.properties
+android/GeneratedPluginRegistrant.java
+android/app/debug/
+android/app/profile/
+android/app/release/
+
+# --- iOS / CocoaPods ---
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/app.flx
+ios/Flutter/app.zip
+ios/Flutter/flutter_assets/
+ios/ServiceDefinitions.json
+ios/Runner/GeneratedPluginRegistrant.*
+
+# --- Cobertura, Logs y Base de Datos Local ---
+coverage/
+*.log
+*.db
+*.sqlite
+*.sqlite3
