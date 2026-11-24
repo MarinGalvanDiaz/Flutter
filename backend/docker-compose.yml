@@ -9,22 +9,24 @@ services:
     restart: unless-stopped
     env_file:
       - ../../.env
-    environment:
-      POSTGRES_DB: ${DB_NAME:-udi_escom_db}
-      POSTGRES_USER: ${DB_USER:-udi_admin}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
       - udi_pgdata:/var/lib/postgresql/data
       - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U udi_admin -d udi_escom_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   udi_api:
     build: .
     container_name: udi_escom_api
     restart: unless-stopped
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     env_file:
       - ../../.env
     environment:

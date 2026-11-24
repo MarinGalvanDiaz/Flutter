@@ -178,6 +178,178 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     );
     await conn.open();
     _connection = conn;
+    await _ensureSchemaAndSeedData();
+  }
+
+  Future<void> _ensureSchemaAndSeedData() async {
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS users (
+          id VARCHAR(64) PRIMARY KEY,
+          identifier VARCHAR(32) UNIQUE NOT NULL,
+          full_name VARCHAR(150) NOT NULL,
+          email VARCHAR(150) UNIQUE NOT NULL,
+          password_hash VARCHAR(255) NOT NULL,
+          role VARCHAR(32) NOT NULL CHECK (
+              role IN ('jefe_udi', 'trabajador_udi', 'servicio_social', 'alumno')
+          ),
+          avatar_url TEXT,
+          phone VARCHAR(30),
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          reset_token_hash VARCHAR(255),
+          reset_token_expires_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS system_alerts (
+          id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+          internet_outage_active BOOLEAN NOT NULL DEFAULT FALSE,
+          outage_message TEXT NOT NULL DEFAULT 'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+          updated_by VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS tickets (
+          id VARCHAR(64) PRIMARY KEY,
+          folio VARCHAR(32) UNIQUE NOT NULL,
+          client_temp_id VARCHAR(64) UNIQUE,
+          type VARCHAR(32) NOT NULL CHECK (
+              type IN ('mal_funcionamiento', 'perdida_correo')
+          ),
+          status VARCHAR(32) NOT NULL DEFAULT 'abierto' CHECK (
+              status IN (
+                  'abierto',
+                  'asignado_trabajador',
+                  'asignado_servicio',
+                  'en_proceso',
+                  'cerrado'
+              )
+          ),
+          title VARCHAR(200) NOT NULL,
+          description TEXT NOT NULL,
+          laboratory VARCHAR(100),
+          equipment_code VARCHAR(64),
+          institutional_email_requested BOOLEAN NOT NULL DEFAULT FALSE,
+          problem_photo_base64 TEXT,
+          resolution_photo_base64 TEXT,
+          resolution_notes TEXT,
+          created_by_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_by_name VARCHAR(150) NOT NULL,
+          created_by_email VARCHAR(150) NOT NULL,
+          created_by_boleta VARCHAR(32) NOT NULL,
+          assigned_worker_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+          assigned_worker_name VARCHAR(150),
+          assigned_social_service_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+          assigned_social_service_name VARCHAR(150),
+          closed_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+          closed_by_name VARCHAR(150),
+          closed_by_email VARCHAR(150),
+          created_offline BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          assigned_at TIMESTAMPTZ,
+          closed_at TIMESTAMPTZ,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS email_logs (
+          id SERIAL PRIMARY KEY,
+          ticket_id VARCHAR(64) REFERENCES tickets(id) ON DELETE SET NULL,
+          event_type VARCHAR(64) NOT NULL,
+          recipients TEXT NOT NULL,
+          subject VARCHAR(255) NOT NULL,
+          delivery_status VARCHAR(32) NOT NULL,
+          error_message TEXT,
+          sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    await _db.execute('''
+      INSERT INTO system_alerts (id, internet_outage_active, outage_message)
+      VALUES (1, FALSE, 'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.')
+      ON CONFLICT (id) DO NOTHING;
+    ''');
+
+    final countRes = await _db.query('SELECT COUNT(*) FROM users');
+    final userCount = (countRes.first.first as num?)?.toInt() ?? 0;
+    if (userCount == 0) {
+      final hasher = PasswordHasher(logRounds: config.bcryptCost);
+      final defaultHash = hasher.hashPassword('EscomUdi2027!');
+      final seedUsers = <Map<String, String>>[
+        <String, String>{
+          'id': 'usr_jefe_1',
+          'identifier': 'EMP-UDI-001',
+          'fullName': 'M. en C. Roberto Salazar (Jefe UDI)',
+          'email': 'jefe.udi@escom.ipn.mx',
+          'role': UserRoles.jefeUdi,
+          'phone': '5557296000 ext 52001',
+        },
+        <String, String>{
+          'id': 'usr_trab_1',
+          'identifier': 'EMP-UDI-101',
+          'fullName': 'Ing. Carlos Méndez (Trabajador UDI)',
+          'email': 'carlos.udi@escom.ipn.mx',
+          'role': UserRoles.trabajadorUdi,
+          'phone': '5557296000 ext 52011',
+        },
+        <String, String>{
+          'id': 'usr_trab_2',
+          'identifier': 'EMP-UDI-102',
+          'fullName': 'Ing. Laura Gómez (Trabajadora UDI)',
+          'email': 'laura.udi@escom.ipn.mx',
+          'role': UserRoles.trabajadorUdi,
+          'phone': '5557296000 ext 52012',
+        },
+        <String, String>{
+          'id': 'usr_ss_1',
+          'identifier': '2022630101',
+          'fullName': 'Diego Hernández (Servicio Social UDI)',
+          'email': 'dhernandez2201@alumno.ipn.mx',
+          'role': UserRoles.servicioSocial,
+          'phone': '5512345678',
+        },
+        <String, String>{
+          'id': 'usr_ss_2',
+          'identifier': '2022630102',
+          'fullName': 'Valeria Torres (Servicio Social UDI)',
+          'email': 'vtorres2202@alumno.ipn.mx',
+          'role': UserRoles.servicioSocial,
+          'phone': '5587654321',
+        },
+        <String, String>{
+          'id': 'usr_alum_1',
+          'identifier': '2024630555',
+          'fullName': 'Alejandro Ramírez (Alumno ESCOM)',
+          'email': 'aramirez2405@alumno.ipn.mx',
+          'role': UserRoles.alumno,
+          'phone': '5544332211',
+        },
+      ];
+
+      for (final u in seedUsers) {
+        await _db.query(
+          '''
+          INSERT INTO users (id, identifier, full_name, email, password_hash, role, phone, created_at, updated_at)
+          VALUES (@id, @identifier, @fullName, @email, @hash, @role, @phone, NOW(), NOW())
+          ON CONFLICT (id) DO NOTHING
+          ''',
+          substitutionValues: <String, Object?>{
+            'id': u['id'],
+            'identifier': u['identifier'],
+            'fullName': u['fullName'],
+            'email': u['email'],
+            'hash': defaultHash,
+            'role': u['role'],
+            'phone': u['phone'],
+          },
+        );
+      }
+    }
   }
 
   @override

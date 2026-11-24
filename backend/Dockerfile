@@ -8,8 +8,9 @@ WORKDIR /app
 COPY pubspec.* ./
 RUN dart pub get
 
-COPY . .
-RUN dart compile exe bin/server.dart -o bin/udi_escom_server
+COPY bin ./bin
+COPY lib ./lib
+RUN dart pub get --offline && dart compile exe bin/server.dart -o bin/udi_escom_server
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
