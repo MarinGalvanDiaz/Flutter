@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../config/app_env.dart';
 import '../../../../data/services/hardware_photo_service.dart';
@@ -103,7 +103,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: EscomTheme.successGreen.withOpacity(0.12),
+                    color: EscomTheme.successGreen.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(
@@ -142,7 +142,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: _resolutionPhotoBase64 != null
-                    ? EscomTheme.successGreen.withOpacity(0.08)
+                    ? EscomTheme.successGreen.withValues(alpha: 0.08)
                     : const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(

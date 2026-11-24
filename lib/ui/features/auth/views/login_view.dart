@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
@@ -88,7 +88,7 @@ class _LoginViewState extends State<LoginView> {
                               borderRadius: BorderRadius.circular(22),
                               boxShadow: <BoxShadow>[
                                 BoxShadow(
-                                  color: EscomTheme.escomBlue.withOpacity(0.25),
+                                  color: EscomTheme.escomBlue.withValues(alpha: 0.25),
                                   blurRadius: 18,
                                   offset: const Offset(0, 8),
                                 ),
@@ -99,11 +99,11 @@ class _LoginViewState extends State<LoginView> {
                                 Container(
                                   padding: const EdgeInsets.all(14),
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.15),
+                                    color: Colors.white.withValues(alpha: 0.15),
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Icon(
-                                    Icons.Dns_rounded,
+                                    Icons.dns_rounded,
                                     size: 36,
                                     color: Colors.white,
                                   ),
@@ -149,10 +149,10 @@ class _LoginViewState extends State<LoginView> {
                               margin: const EdgeInsets.only(bottom: 16),
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: EscomTheme.outageAlertRed.withOpacity(0.1),
+                                color: EscomTheme.outageAlertRed.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: EscomTheme.outageAlertRed.withOpacity(0.4),
+                                  color: EscomTheme.outageAlertRed.withValues(alpha: 0.4),
                                 ),
                               ),
                               child: Row(
@@ -419,9 +419,9 @@ class _DemoRoleChip extends StatelessWidget {
         width: 195,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.08),
+          color: color.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withOpacity(0.3)),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../config/app_env.dart';
 import '../../../core/theme/escom_theme.dart';
@@ -96,7 +96,7 @@ class _ProfileViewState extends State<ProfileView> {
                     children: <Widget>[
                       CircleAvatar(
                         radius: 32,
-                        backgroundColor: roleColor.withOpacity(0.15),
+                        backgroundColor: roleColor.withValues(alpha: 0.15),
                         child: Text(
                           user.fullName.isNotEmpty
                               ? user.fullName[0].toUpperCase()
@@ -119,7 +119,7 @@ class _ProfileViewState extends State<ProfileView> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: roleColor.withOpacity(0.12),
+                                color: roleColor.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(

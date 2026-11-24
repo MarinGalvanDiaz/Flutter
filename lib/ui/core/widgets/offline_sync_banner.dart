@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/escom_theme.dart';
 
@@ -50,7 +50,7 @@ class OfflineSyncBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor.withOpacity(0.5)),
+        border: Border.all(color: borderColor.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -98,7 +98,7 @@ class OfflineSyncBanner extends StatelessWidget {
               Text(
                 'Cola local SQLite: $pendingOfflineCount pendiente(s)',
                 style: TextStyle(
-                  color: textColor.withOpacity(0.85),
+                  color: textColor.withValues(alpha: 0.85),
                   fontSize: 11.5,
                 ),
               ),
@@ -118,7 +118,7 @@ class OfflineSyncBanner extends StatelessWidget {
                     height: 28,
                     child: Switch(
                       value: !isOnline,
-                      activeColor: EscomTheme.warningAmber,
+                      activeThumbColor: EscomTheme.warningAmber,
                       onChanged: onToggleSimulatedOffline,
                     ),
                   ),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/models/ticket_model.dart';
 import '../../../domain/models/user_model.dart';
@@ -58,7 +58,7 @@ class TicketCardWidget extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: EscomTheme.escomBlue.withOpacity(0.1),
+                          color: EscomTheme.escomBlue.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
@@ -78,7 +78,7 @@ class TicketCardWidget extends StatelessWidget {
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: EscomTheme.warningAmber.withOpacity(0.16),
+                            color: EscomTheme.warningAmber.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Row(
@@ -110,9 +110,9 @@ class TicketCardWidget extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.12),
+                      color: statusColor.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: statusColor.withOpacity(0.35)),
+                      border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                     ),
                     child: Text(
                       ticket.status.label,
@@ -135,8 +135,8 @@ class TicketCardWidget extends StatelessWidget {
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: isEmailLoss
-                          ? EscomTheme.ipnGuinda.withOpacity(0.1)
-                          : EscomTheme.escomCyan.withOpacity(0.1),
+                          ? EscomTheme.ipnGuinda.withValues(alpha: 0.1)
+                          : EscomTheme.escomCyan.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
@@ -183,7 +183,7 @@ class TicketCardWidget extends StatelessWidget {
                                 .textTheme
                                 .bodyMedium
                                 ?.color
-                                ?.withOpacity(0.75),
+                                ?.withValues(alpha: 0.75),
                           ),
                         ),
                       ],
@@ -318,7 +318,7 @@ class _MetaChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: effectiveColor.withOpacity(0.08),
+        color: effectiveColor.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(

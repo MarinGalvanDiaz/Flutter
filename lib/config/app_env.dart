@@ -37,10 +37,23 @@ class AppEnv {
   }
 
   /// Base URL for the PostgreSQL-backed custom domain REST API.
+  ///
+  /// When `udi.tudominio.com` placeholder is still set during local emulator
+  /// testing, automatically routes to the local Docker container
+  /// (`http://10.0.2.2:8080/api/v1` on Android emulator or `http://localhost:8080/api/v1`).
   static String get apiBaseUrl {
     const defined = String.fromEnvironment('API_BASE_URL');
-    if (defined.isNotEmpty) return defined;
-    return _externalFileVars['API_BASE_URL'] ?? 'https://udi.tudominio.com/api/v1';
+    final raw = defined.isNotEmpty
+        ? defined
+        : (_externalFileVars['API_BASE_URL'] ??
+            'http://localhost:8080/api/v1');
+    if (raw.contains('udi.tudominio.com')) {
+      if (!kIsWeb && Platform.isAndroid) {
+        return 'http://10.0.2.2:8080/api/v1';
+      }
+      return 'http://localhost:8080/api/v1';
+    }
+    return raw;
   }
 
   /// Mailtrap SMTP host loaded from `../.env`.

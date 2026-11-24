@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../domain/models/user_model.dart';
 import '../view_models/auth_view_model.dart';
@@ -89,7 +89,7 @@ class _RegisterViewState extends State<RegisterView> {
                         ),
                         const SizedBox(height: 16),
                         DropdownButtonFormField<UserRole>(
-                          value: _selectedRole,
+                          initialValue: _selectedRole,
                           decoration: const InputDecoration(
                             labelText: 'Tipo de Usuario en la ESCOM',
                             prefixIcon: Icon(Icons.assignment_ind_outlined),

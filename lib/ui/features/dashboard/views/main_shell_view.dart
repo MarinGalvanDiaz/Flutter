@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
@@ -230,7 +230,7 @@ class _MainShellViewState extends State<MainShellView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   const Icon(
-                    Icons.Dns_rounded,
+                    Icons.dns_rounded,
                     color: Colors.white,
                     size: 32,
                   ),

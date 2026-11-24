@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
@@ -143,7 +143,7 @@ class _CreateReportViewState extends State<CreateReportView> {
                         color: const Color(0xFFFFF7ED),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
-                          color: EscomTheme.warningAmber.withOpacity(0.5),
+                          color: EscomTheme.warningAmber.withValues(alpha: 0.5),
                         ),
                       ),
                       child: const Row(
@@ -267,7 +267,7 @@ class _CreateReportViewState extends State<CreateReportView> {
               ),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
-                value: _selectedLaboratory,
+                initialValue: _selectedLaboratory,
                 decoration: const InputDecoration(
                   labelText: 'Laboratorio o Área de la ESCOM',
                   prefixIcon: Icon(Icons.meeting_room_outlined),
@@ -366,10 +366,10 @@ class _CreateReportViewState extends State<CreateReportView> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: EscomTheme.escomCyan.withOpacity(0.08),
+                    color: EscomTheme.escomCyan.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: EscomTheme.escomCyan.withOpacity(0.3),
+                      color: EscomTheme.escomCyan.withValues(alpha: 0.3),
                     ),
                   ),
                   child: Row(
@@ -428,7 +428,7 @@ class _CreateReportViewState extends State<CreateReportView> {
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: EscomTheme.ipnGuinda.withOpacity(0.1),
+                    color: EscomTheme.ipnGuinda.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
@@ -544,7 +544,7 @@ class _ReportTypeSelectorCard extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isSelected ? activeColor.withOpacity(0.1) : Colors.white,
+          color: isSelected ? activeColor.withValues(alpha: 0.1) : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? activeColor : const Color(0xFFCBD5E1),

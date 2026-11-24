@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
@@ -80,7 +80,7 @@ class JefeDashboardView extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: EscomTheme.escomBlue.withOpacity(0.1),
+                      color: EscomTheme.escomBlue.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -235,7 +235,7 @@ class JefeDashboardView extends StatelessWidget {
                         color: (alert.internetOutageActive
                                 ? EscomTheme.outageAlertRed
                                 : EscomTheme.escomBlue)
-                            .withOpacity(0.12),
+                            .withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
@@ -277,7 +277,7 @@ class JefeDashboardView extends StatelessWidget {
                     ),
                     Switch(
                       value: alert.internetOutageActive,
-                      activeColor: EscomTheme.outageAlertRed,
+                      activeThumbColor: EscomTheme.outageAlertRed,
                       onChanged: (value) {
                         ticketsViewModel.toggleGlobalInternetOutage(
                           jefeUser: currentUser,
@@ -493,7 +493,7 @@ class _MetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
       ),
       child: Column(
         children: <Widget>[
