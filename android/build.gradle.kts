@@ -22,7 +22,16 @@ subprojects {
         // para evitar bloqueos de archivos (IOException: Unable to delete directory) en Windows.
         project.layout.buildDirectory.set(java.io.File(tempPluginBuildRoot, project.name))
     }
+
+    afterEvaluate {
+        extensions.findByType<com.android.build.api.dsl.LibraryExtension>()?.apply {
+            if ((compileSdk ?: 0) < 36) {
+                compileSdk = 36
+            }
+        }
+    }
 }
+
 subprojects {
     project.evaluationDependsOn(":app")
 }
