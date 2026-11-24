@@ -11,9 +11,17 @@ val newBuildDir: Directory =
         .get()
 rootProject.layout.buildDirectory.value(newBuildDir)
 
+val tempPluginBuildRoot = java.io.File(System.getProperty("java.io.tmpdir"), "udi_escom_gradle_plugins")
+
 subprojects {
-    val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
-    project.layout.buildDirectory.value(newSubprojectBuildDir)
+    if (project.name == "app") {
+        val appBuildDir: Directory = newBuildDir.dir(project.name)
+        project.layout.buildDirectory.value(appBuildDir)
+    } else {
+        // Ubica los directorios intermedios de los plugins fuera de OneDrive
+        // para evitar bloqueos de archivos (IOException: Unable to delete directory) en Windows.
+        project.layout.buildDirectory.set(java.io.File(tempPluginBuildRoot, project.name))
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")
