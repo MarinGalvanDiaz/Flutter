@@ -268,6 +268,7 @@ class _CreateReportViewState extends State<CreateReportView> {
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
                 initialValue: _selectedLaboratory,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Laboratorio o Área de la ESCOM',
                   prefixIcon: Icon(Icons.meeting_room_outlined),
@@ -276,7 +277,10 @@ class _CreateReportViewState extends State<CreateReportView> {
                     .map(
                       (lab) => DropdownMenuItem<String>(
                         value: lab,
-                        child: Text(lab),
+                        child: Text(
+                          lab,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     )
                     .toList(),

@@ -90,6 +90,7 @@ class _RegisterViewState extends State<RegisterView> {
                         const SizedBox(height: 16),
                         DropdownButtonFormField<UserRole>(
                           initialValue: _selectedRole,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Tipo de Usuario en la ESCOM',
                             prefixIcon: Icon(Icons.assignment_ind_outlined),
@@ -98,7 +99,10 @@ class _RegisterViewState extends State<RegisterView> {
                               .map(
                                 (role) => DropdownMenuItem<UserRole>(
                                   value: role,
-                                  child: Text(role.displayName),
+                                  child: Text(
+                                    role.displayName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               )
                               .toList(),
