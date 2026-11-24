@@ -24,7 +24,13 @@ class EnvConfig {
       final file = File(rawPath);
       if (file.existsSync()) {
         final parsed = parseDotEnv(file.readAsStringSync());
+        // External .env file takes priority over stale container environment
+        // except for Docker networking overrides (DB_HOST / DB_PORT).
+        final dockerDbHost = merged['DB_HOST'];
         merged.addAll(parsed);
+        if (dockerDbHost == 'postgres') {
+          merged['DB_HOST'] = 'postgres';
+        }
         break;
       }
     }

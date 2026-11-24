@@ -27,6 +27,8 @@ class _ProfileViewState extends State<ProfileView> {
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   final TextEditingController _newPasswordController = TextEditingController();
+  Map<String, dynamic>? _liveBackendEnv;
+  bool _checkingEnv = false;
 
   @override
   void initState() {
@@ -34,6 +36,20 @@ class _ProfileViewState extends State<ProfileView> {
     final user = widget.authViewModel.currentUser;
     _nameController = TextEditingController(text: user?.fullName ?? '');
     _phoneController = TextEditingController(text: user?.phone ?? '');
+    _refreshBackendEnvStatus();
+  }
+
+  Future<void> _refreshBackendEnvStatus() async {
+    setState(() => _checkingEnv = true);
+    final envData = await widget
+        .ticketsViewModel.ticketRepository.apiClient
+        .fetchBackendEnvStatus();
+    if (mounted) {
+      setState(() {
+        _liveBackendEnv = envData;
+        _checkingEnv = false;
+      });
+    }
   }
 
   @override
@@ -250,14 +266,32 @@ class _ProfileViewState extends State<ProfileView> {
                       const SizedBox(height: 10),
                       Text(
                         '• Servidor PostgreSQL API: ${AppEnv.apiBaseUrl}\n'
-                        '• Host SMTP Mailtrap: ${AppEnv.mailtrapHost}\n'
-                        '• Remitente Institucional: ${AppEnv.mailtrapFromEmail}\n'
-                        '• Correo Jefe UDI: ${AppEnv.jefeUdiEmail}\n'
+                        '• Host SMTP Mailtrap: ${_liveBackendEnv?['mailtrapHost'] ?? AppEnv.mailtrapHost}:${_liveBackendEnv?['mailtrapPort'] ?? 2525}\n'
+                        '• Estado Mailtrap en Backend: ${_liveBackendEnv?['mailtrapMode'] ?? 'Consultando backend...'}\n'
+                        '• Usuario Mailtrap cargado: ${_liveBackendEnv?['mailtrapUserPreview'] ?? 'N/D'}\n'
+                        '• Remitente Institucional: ${_liveBackendEnv?['mailtrapFromEmail'] ?? AppEnv.mailtrapFromEmail}\n'
+                        '• Correo Jefe UDI: ${_liveBackendEnv?['jefeUdiEmail'] ?? AppEnv.jefeUdiEmail}\n'
                         '• Factor de Costo BCrypt: ${AppEnv.bcryptCost} rondas logarítmicas',
                         style: const TextStyle(
                           fontSize: 12.5,
                           height: 1.45,
                           color: Color(0xFF475569),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed:
+                            _checkingEnv ? null : _refreshBackendEnvStatus,
+                        icon: _checkingEnv
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 18),
+                        label: const Text(
+                          'Verificar / Recargar ../.env desde el Backend',
                         ),
                       ),
                       if (widget.ticketsViewModel.mailtrapLogs

@@ -378,6 +378,26 @@ class ApiClientService {
     return _withActiveCount(updated);
   }
 
+  /// Fetches the live `.env` configuration summary directly from the backend.
+  Future<Map<String, dynamic>?> fetchBackendEnvStatus() async {
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/health'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1500));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['envLoaded'] as Map<String, dynamic>?;
+      }
+    } on Object {
+      // Backend unreachable.
+    }
+    return null;
+  }
+
   /// Fetches the current global internet outage banner state.
   Future<SystemAlertModel> fetchSystemAlert() async {
     try {

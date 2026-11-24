@@ -198,9 +198,10 @@ class MailtrapService {
     var status = 'QUEUED';
     String? errorMessage;
 
-    final smtpUser = config.mailtrapUser;
-    final smtpPass = config.mailtrapPass;
-    final apiToken = config.mailtrapApiToken;
+    final liveConfig = EnvConfig.load();
+    final smtpUser = liveConfig.mailtrapUser;
+    final smtpPass = liveConfig.mailtrapPass;
+    final apiToken = liveConfig.mailtrapApiToken;
 
     final hasRealSmtpCredentials = smtpUser.isNotEmpty &&
         smtpPass.isNotEmpty &&
@@ -221,8 +222,8 @@ class MailtrapService {
         status = 'SENT_MAILTRAP_API';
       } else if (hasRealSmtpCredentials) {
         await _sendViaMailtrapSmtp(
-          host: config.mailtrapHost,
-          port: config.mailtrapPort,
+          host: liveConfig.mailtrapHost,
+          port: liveConfig.mailtrapPort,
           username: smtpUser,
           password: smtpPass,
           recipients: recipients,

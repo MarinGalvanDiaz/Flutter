@@ -29,9 +29,12 @@ services:
         condition: service_healthy
     env_file:
       - ../../.env
+    volumes:
+      - ../../.env:/app/.env.external:ro
     environment:
       DB_HOST: postgres
       DB_PORT: 5432
+      UDI_ENV_PATH: /app/.env.external
     ports:
       - "8080:8080"
 

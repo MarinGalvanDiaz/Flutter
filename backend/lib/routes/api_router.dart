@@ -109,10 +109,43 @@ class ApiRouter {
 
   Future<Response> _handleHealth(Request request) async {
     final alert = await repository.getSystemAlert();
+    final liveConfig = EnvConfig.load();
+    final user = liveConfig.mailtrapUser;
+    final pass = liveConfig.mailtrapPass;
+    final token = liveConfig.mailtrapApiToken;
+
+    final hasRealSmtp = user.isNotEmpty &&
+        pass.isNotEmpty &&
+        !user.contains('placeholder') &&
+        !pass.contains('placeholder');
+    final hasRealToken = token.isNotEmpty && !token.contains('placeholder');
+
+    String maskedUser = 'No configurado (placeholder)';
+    if (hasRealSmtp) {
+      maskedUser = user.length > 4
+          ? '${user.substring(0, 4)}*** (${user.length} chars)'
+          : '*** (${user.length} chars)';
+    } else if (hasRealToken) {
+      maskedUser = 'API Token activo (${token.length} chars)';
+    }
+
     return _jsonResponse(200, <String, Object?>{
       'status': 'ok',
       'service': 'UDI ESCOM Incidence API',
       'internetOutageActive': alert.internetOutageActive,
+      'envLoaded': <String, Object?>{
+        'mailtrapHost': liveConfig.mailtrapHost,
+        'mailtrapPort': liveConfig.mailtrapPort,
+        'mailtrapFromEmail': liveConfig.mailtrapFromEmail,
+        'jefeUdiEmail': liveConfig.jefeUdiEmail,
+        'mailtrapConfigured': hasRealSmtp || hasRealToken,
+        'mailtrapMode': hasRealToken
+            ? 'Mailtrap HTTP API (Credenciales Reales)'
+            : (hasRealSmtp
+                ? 'Mailtrap SMTP Real (${liveConfig.mailtrapHost}:${liveConfig.mailtrapPort})'
+                : 'Modo Sandbox / Placeholder (Edita y guarda ../.env)'),
+        'mailtrapUserPreview': maskedUser,
+      },
       'timestamp': DateTime.now().toUtc().toIso8601String(),
     });
   }
