@@ -80,6 +80,9 @@ class TicketModel {
     this.closedById,
     this.closedByName,
     this.closedByEmail,
+    this.helpRequested = false,
+    this.helpRequestNotes,
+    this.helpRequestedByName,
     this.createdOffline = false,
     this.isPendingOfflineSync = false,
     this.assignedAt,
@@ -97,7 +100,7 @@ class TicketModel {
   final String? equipmentCode;
   final bool institutionalEmailRequested;
 
-  /// Optional photo of the problem attached by the student for `malFuncionamiento`.
+  /// Photo of the problem attached when lifting the ticket.
   final String? problemPhotoBase64;
 
   /// Mandatory photo of the finished work attached when closing the ticket.
@@ -115,6 +118,9 @@ class TicketModel {
   final String? closedById;
   final String? closedByName;
   final String? closedByEmail;
+  final bool helpRequested;
+  final String? helpRequestNotes;
+  final String? helpRequestedByName;
   final bool createdOffline;
   final bool isPendingOfflineSync;
   final DateTime createdAt;
@@ -151,6 +157,10 @@ class TicketModel {
       closedById: json['closedById'] as String?,
       closedByName: json['closedByName'] as String?,
       closedByEmail: json['closedByEmail'] as String?,
+      helpRequested:
+          json['helpRequested'] == true || json['helpRequested'] == 1,
+      helpRequestNotes: json['helpRequestNotes'] as String?,
+      helpRequestedByName: json['helpRequestedByName'] as String?,
       createdOffline:
           json['createdOffline'] == true || json['createdOffline'] == 1,
       isPendingOfflineSync: json['isPendingOfflineSync'] == true ||
@@ -194,6 +204,9 @@ class TicketModel {
         'closedById': closedById,
         'closedByName': closedByName,
         'closedByEmail': closedByEmail,
+        'helpRequested': helpRequested,
+        'helpRequestNotes': helpRequestNotes,
+        'helpRequestedByName': helpRequestedByName,
         'createdOffline': createdOffline,
         'isPendingOfflineSync': isPendingOfflineSync,
         'createdAt': createdAt.toUtc().toIso8601String(),
@@ -219,6 +232,9 @@ class TicketModel {
     String? closedById,
     String? closedByName,
     String? closedByEmail,
+    bool? helpRequested,
+    String? helpRequestNotes,
+    String? helpRequestedByName,
     bool? isPendingOfflineSync,
     DateTime? assignedAt,
     DateTime? closedAt,
@@ -252,6 +268,9 @@ class TicketModel {
       closedById: closedById ?? this.closedById,
       closedByName: closedByName ?? this.closedByName,
       closedByEmail: closedByEmail ?? this.closedByEmail,
+      helpRequested: helpRequested ?? this.helpRequested,
+      helpRequestNotes: helpRequestNotes ?? this.helpRequestNotes,
+      helpRequestedByName: helpRequestedByName ?? this.helpRequestedByName,
       createdOffline: createdOffline,
       isPendingOfflineSync: isPendingOfflineSync ?? this.isPendingOfflineSync,
       createdAt: createdAt,

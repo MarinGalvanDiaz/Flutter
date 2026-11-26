@@ -174,6 +174,25 @@ class AuthViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Permanently deletes the current user's account/profile and logs out.
+  Future<bool> deleteAccount() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await authRepository.deleteAccount();
+      _currentUser = null;
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Logs out securely and wipes the stored JWT token (RF1).
   Future<void> logout() async {
     await authRepository.logout();

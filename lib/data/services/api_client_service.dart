@@ -7,6 +7,7 @@ import '../../config/app_env.dart';
 import '../../domain/models/pending_report_model.dart';
 import '../../domain/models/system_alert_model.dart';
 import '../../domain/models/ticket_model.dart';
+import '../../domain/models/udi_operations_models.dart';
 import '../../domain/models/user_model.dart';
 import 'secure_storage_service.dart';
 
@@ -52,6 +53,9 @@ class ApiClientService {
   final Map<String, TicketModel> _localTickets = <String, TicketModel>{};
   final List<MailtrapDispatchSummary> _mailtrapLogs =
       <MailtrapDispatchSummary>[];
+  final List<SocialServiceHourModel> _localHours = <SocialServiceHourModel>[];
+  final Map<String, LaboratoryStatusModel> _localLabs =
+      <String, LaboratoryStatusModel>{};
 
   SystemAlertModel _localAlert = SystemAlertModel.initial();
   int _localFolioSeq = 3;
@@ -160,6 +164,61 @@ class ApiClientService {
       assignedAt: now.subtract(const Duration(hours: 1)),
       createdAt: now.subtract(const Duration(hours: 2)),
       updatedAt: now.subtract(const Duration(hours: 1)),
+    );
+
+    _localHours.add(
+      SocialServiceHourModel(
+        id: 'hrs_seed_1',
+        studentId: 'usr_ss_1',
+        studentName: 'Diego Hernández (Servicio Social)',
+        studentBoleta: '2022630101',
+        recordedById: 'usr_trab_1',
+        recordedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+        hours: 4.0,
+        activityDescription:
+            'Mantenimiento preventivo y configuración de red en Laboratorio 2.',
+        workDate: now.subtract(const Duration(days: 1)),
+      ),
+    );
+
+    _localLabs['lab_1'] = LaboratoryStatusModel(
+      id: 'lab_1',
+      name: 'Laboratorio 1 - Cómputo Básico',
+      isOccupied: true,
+      occupiedByGroup: '2CM4',
+      subjectOrReason: 'Algoritmos y Estructuras de Datos',
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+      updatedAt: now,
+    );
+    _localLabs['lab_2'] = LaboratoryStatusModel(
+      id: 'lab_2',
+      name: 'Laboratorio 2 - Redes y Telecomunicaciones',
+      isOccupied: false,
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+      updatedAt: now,
+    );
+    _localLabs['lab_3'] = LaboratoryStatusModel(
+      id: 'lab_3',
+      name: 'Laboratorio 3 - Sistemas Distribuidos',
+      isOccupied: true,
+      occupiedByGroup: '4CM2',
+      subjectOrReason: 'Sistemas Operativos',
+      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
+      updatedAt: now,
+    );
+    _localLabs['lab_4'] = LaboratoryStatusModel(
+      id: 'lab_4',
+      name: 'Laboratorio 4 - Ingeniería de Software',
+      isOccupied: false,
+      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
+      updatedAt: now,
+    );
+    _localLabs['lab_5'] = LaboratoryStatusModel(
+      id: 'lab_5',
+      name: 'Laboratorio 5 - Electrónica y Arquitectura',
+      isOccupied: false,
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+      updatedAt: now,
     );
   }
 
@@ -1044,5 +1103,281 @@ class ApiClientService {
           t.assignedSocialServiceId == user.id;
     }).length;
     return user.copyWith(activeAssignedTickets: activeCount);
+  }
+
+  /// Deletes the authenticated user's profile permanently (`alumno` action).
+  Future<void> deleteOwnProfile(String userId) async {
+    try {
+      await _httpClient
+          .delete(
+            Uri.parse('${AppEnv.apiBaseUrl}/auth/profile'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+    } on Object {
+      // Remove from local mirror as well.
+    }
+    _localUsers.remove(userId);
+    _localPasswordHashes.remove(userId);
+  }
+
+  /// Lists all students (`alumno` and `servicio_social`) for role management by Jefe UDI.
+  Future<List<UserModel>> fetchStudentsAndSocialService() async {
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/users/students'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['users'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(UserModel.fromJson)
+            .toList();
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    return _localUsers.values
+        .where(
+          (u) =>
+              u.role == UserRole.alumno || u.role == UserRole.servicioSocial,
+        )
+        .map(_withActiveCount)
+        .toList();
+  }
+
+  /// Changes a user's role between `alumno` and `servicio_social` (`jefe_udi` action).
+  Future<UserModel> changeUserRole({
+    required String targetUserId,
+    required UserRole newRole,
+  }) async {
+    try {
+      final response = await _httpClient
+          .put(
+            Uri.parse('${AppEnv.apiBaseUrl}/users/$targetUserId/role'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, String>{'role': newRole.apiValue}),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final updated =
+            UserModel.fromJson(data['user'] as Map<String, dynamic>);
+        _localUsers[targetUserId] = updated;
+        return updated;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    final existing = _localUsers[targetUserId];
+    if (existing == null) {
+      throw Exception('Usuario no encontrado.');
+    }
+    final updated = existing.copyWith(role: newRole);
+    _localUsers[targetUserId] = updated;
+    return _withActiveCount(updated);
+  }
+
+  /// Requests help from other UDI personnel on an assigned ticket (`servicio_social` action).
+  Future<TicketModel> requestHelpOnTicket({
+    required String ticketId,
+    required UserModel requester,
+    required String notes,
+  }) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/tickets/$ticketId/request-help'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, String>{'notes': notes.trim()}),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final updated =
+            TicketModel.fromJson(data['ticket'] as Map<String, dynamic>);
+        _localTickets[ticketId] = updated;
+        return updated;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    final existing = _localTickets[ticketId];
+    if (existing == null) {
+      throw Exception('Ticket no encontrado.');
+    }
+    final updated = existing.copyWith(
+      helpRequested: true,
+      helpRequestNotes: notes.trim(),
+      helpRequestedByName: requester.fullName,
+      status: TicketStatus.enProceso,
+      updatedAt: DateTime.now(),
+    );
+    _localTickets[ticketId] = updated;
+    return updated;
+  }
+
+  /// Fetches social service hours registered for a student (or all students).
+  Future<List<SocialServiceHourModel>> fetchSocialServiceHours({
+    String? studentId,
+  }) async {
+    try {
+      final query = (studentId != null && studentId.isNotEmpty)
+          ? '?studentId=$studentId'
+          : '';
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/social-service/hours$query'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['hours'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(SocialServiceHourModel.fromJson)
+            .toList();
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    if (studentId != null && studentId.isNotEmpty) {
+      return _localHours.where((h) => h.studentId == studentId).toList();
+    }
+    return List<SocialServiceHourModel>.unmodifiable(_localHours);
+  }
+
+  /// Registers social service hours for a `servicio_social` student (`trabajador_udi` action).
+  Future<SocialServiceHourModel> recordSocialServiceHours({
+    required UserModel student,
+    required UserModel worker,
+    required double hours,
+    required String activityDescription,
+  }) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/social-service/hours'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, Object?>{
+              'studentId': student.id,
+              'hours': hours,
+              'activityDescription': activityDescription.trim(),
+            }),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 201) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final created = SocialServiceHourModel.fromJson(
+          data['hourRecord'] as Map<String, dynamic>,
+        );
+        _localHours.insert(0, created);
+        return created;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    final created = SocialServiceHourModel(
+      id: 'hrs_${DateTime.now().microsecondsSinceEpoch}',
+      studentId: student.id,
+      studentName: student.fullName,
+      studentBoleta: student.identifier,
+      recordedById: worker.id,
+      recordedByName: worker.fullName,
+      hours: hours,
+      activityDescription: activityDescription.trim(),
+      workDate: DateTime.now(),
+    );
+    _localHours.insert(0, created);
+    return created;
+  }
+
+  /// Fetches the occupancy status of all ESCOM laboratories.
+  Future<List<LaboratoryStatusModel>> fetchLaboratoriesStatus() async {
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/laboratories'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final list = (data['laboratories'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(LaboratoryStatusModel.fromJson)
+            .toList();
+        for (final l in list) {
+          _localLabs[l.id] = l;
+        }
+        return list;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    return _localLabs.values.toList();
+  }
+
+  /// Updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
+  Future<LaboratoryStatusModel> updateLaboratoryStatus({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  }) async {
+    try {
+      final response = await _httpClient
+          .put(
+            Uri.parse('${AppEnv.apiBaseUrl}/laboratories/$labId'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, Object?>{
+              'isOccupied': isOccupied,
+              'occupiedByGroup': occupiedByGroup,
+              'subjectOrReason': subjectOrReason,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final updated = LaboratoryStatusModel.fromJson(
+          data['laboratory'] as Map<String, dynamic>,
+        );
+        _localLabs[labId] = updated;
+        return updated;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    final existing = _localLabs[labId];
+    if (existing == null) {
+      throw Exception('Laboratorio no encontrado.');
+    }
+    final updated = existing.copyWith(
+      isOccupied: isOccupied,
+      occupiedByGroup: isOccupied ? occupiedByGroup?.trim() : null,
+      subjectOrReason: isOccupied ? subjectOrReason?.trim() : null,
+      updatedByName: updatedByName,
+      updatedAt: DateTime.now(),
+    );
+    _localLabs[labId] = updated;
+    return updated;
   }
 }

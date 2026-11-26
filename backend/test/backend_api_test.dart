@@ -314,5 +314,120 @@ void main() {
         expect(syncData['syncedCount'], equals(2));
       },
     );
+
+    test(
+      'Nuevas funciones: Jefe cambia Alumno a Servicio Social, Trabajador registra horas y laboratorios ocupados, Servicio Social solicita ayuda y Alumno elimina su perfil',
+      () async {
+        final jefeToken = await loginAs('jefe.udi@escom.ipn.mx');
+        final trabajadorToken = await loginAs('carlos.udi@escom.ipn.mx');
+        final ssToken = await loginAs('dhernandez2201@alumno.ipn.mx');
+
+        // 1. Jefe modifica el tipo de usuario de un alumno a servicio social y viceversa
+        final roleChangeRes = await sendJson(
+          'PUT',
+          '/api/v1/users/usr_alum_1/role',
+          token: jefeToken,
+          body: <String, Object?>{'role': UserRoles.servicioSocial},
+        );
+        expect(roleChangeRes['statusCode'], equals(200));
+        expect(
+          ((roleChangeRes['data'] as Map<String, dynamic>)['user']
+              as Map<String, dynamic>)['role'],
+          equals(UserRoles.servicioSocial),
+        );
+
+        // Regresarlo a alumno para continuar pruebas
+        await sendJson(
+          'PUT',
+          '/api/v1/users/usr_alum_1/role',
+          token: jefeToken,
+          body: <String, Object?>{'role': UserRoles.alumno},
+        );
+
+        // 2. Trabajador registra horas de alumno de servicio social
+        final addHoursRes = await sendJson(
+          'POST',
+          '/api/v1/social-service/hours',
+          token: trabajadorToken,
+          body: <String, Object?>{
+            'studentId': 'usr_ss_1',
+            'hours': 4.5,
+            'activityDescription':
+                'Soporte técnico y cableado estructurado en Lab 3.',
+          },
+        );
+        expect(addHoursRes['statusCode'], equals(201));
+
+        // 3. Alumno de Servicio Social consulta sus horas acumuladas
+        final getHoursRes = await sendJson(
+          'GET',
+          '/api/v1/social-service/hours',
+          token: ssToken,
+        );
+        expect(getHoursRes['statusCode'], equals(200));
+        final totalHours = ((getHoursRes['data']
+                as Map<String, dynamic>)['totalHours'] as num)
+            .toDouble();
+        expect(totalHours, greaterThanOrEqualTo(8.5));
+
+        // 4. Trabajador registra laboratorio ocupado
+        final updateLabRes = await sendJson(
+          'PUT',
+          '/api/v1/laboratories/lab_2',
+          token: trabajadorToken,
+          body: <String, Object?>{
+            'isOccupied': true,
+            'occupiedByGroup': '3CM1',
+            'subjectOrReason': 'Redes de Computadoras',
+          },
+        );
+        expect(updateLabRes['statusCode'], equals(200));
+        expect(
+          ((updateLabRes['data'] as Map<String, dynamic>)['laboratory']
+              as Map<String, dynamic>)['isOccupied'],
+          isTrue,
+        );
+
+        // 5. Servicio Social solicita ayuda de otro personal de la UDI en un ticket
+        final listTicketsRes = await sendJson(
+          'GET',
+          '/api/v1/tickets',
+          token: jefeToken,
+        );
+        final firstTicketId = (((listTicketsRes['data']
+                    as Map<String, dynamic>)['tickets'] as List<dynamic>)
+                .first as Map<String, dynamic>)['id']
+            as String;
+
+        final helpRes = await sendJson(
+          'POST',
+          '/api/v1/tickets/$firstTicketId/request-help',
+          token: ssToken,
+          body: <String, Object?>{
+            'notes':
+                'Requiere reemplazo de tarjeta madre y llave del rack principal.',
+          },
+        );
+        expect(helpRes['statusCode'], equals(200));
+        expect(
+          ((helpRes['data'] as Map<String, dynamic>)['ticket']
+              as Map<String, dynamic>)['helpRequested'],
+          isTrue,
+        );
+
+        // 6. Alumno puede eliminar su propio perfil
+        final alumnoToken = await loginAs('aramirez2405@alumno.ipn.mx');
+        final deleteProfileRes = await sendJson(
+          'DELETE',
+          '/api/v1/auth/profile',
+          token: alumnoToken,
+        );
+        expect(deleteProfileRes['statusCode'], equals(200));
+        expect(
+          (deleteProfileRes['data'] as Map<String, dynamic>)['deleted'],
+          isTrue,
+        );
+      },
+    );
   });
 }

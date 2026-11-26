@@ -16,6 +16,7 @@ class TicketCardWidget extends StatelessWidget {
     this.onAutoAssignWorker,
     this.onManualAssignWorker,
     this.onAssignSocialService,
+    this.onRequestHelp,
     this.onCloseTicket,
   });
 
@@ -25,6 +26,7 @@ class TicketCardWidget extends StatelessWidget {
   final VoidCallback? onAutoAssignWorker;
   final VoidCallback? onManualAssignWorker;
   final VoidCallback? onAssignSocialService;
+  final VoidCallback? onRequestHelp;
   final VoidCallback? onCloseTicket;
 
   @override
@@ -236,6 +238,13 @@ class TicketCardWidget extends StatelessWidget {
                       label: 'Evidencia de cierre adjunta',
                       color: EscomTheme.successGreen,
                     ),
+                  if (ticket.helpRequested)
+                    _MetaChip(
+                      icon: Icons.support_agent_rounded,
+                      label:
+                          'Solicita Ayuda UDI: ${ticket.helpRequestNotes ?? "Requiere apoyo técnico"}',
+                      color: EscomTheme.outageAlertRed,
+                    ),
                 ],
               ),
 
@@ -262,7 +271,7 @@ class TicketCardWidget extends StatelessWidget {
                             Icons.person_add_alt_1_rounded,
                             size: 16,
                           ),
-                          label: const Text('Asignar a mano'),
+                          label: const Text('Asignar a Trabajador'),
                         ),
                     ],
 
@@ -276,6 +285,18 @@ class TicketCardWidget extends StatelessWidget {
                           size: 17,
                         ),
                         label: const Text('Asignar a Servicio Social'),
+                      ),
+
+                    // Servicio Social action: Request help from other UDI personnel
+                    if (currentUserRole == UserRole.servicioSocial &&
+                        onRequestHelp != null)
+                      OutlinedButton.icon(
+                        onPressed: onRequestHelp,
+                        icon: const Icon(
+                          Icons.help_outline_rounded,
+                          size: 17,
+                        ),
+                        label: const Text('Solicitar Ayuda UDI'),
                       ),
 
                     // Trabajadores, Servicio Social, and Jefe can close with mandatory photo

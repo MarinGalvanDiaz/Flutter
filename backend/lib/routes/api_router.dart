@@ -40,8 +40,11 @@ class ApiRouter {
       ..post('/api/v1/auth/forgot-password', _handleForgotPassword)
       ..get('/api/v1/auth/me', _handleGetMe)
       ..put('/api/v1/auth/profile', _handleUpdateProfile)
+      ..delete('/api/v1/auth/profile', _handleDeleteOwnProfile)
       ..get('/api/v1/users/workers', _handleListWorkers)
       ..get('/api/v1/users/social-service', _handleListSocialService)
+      ..get('/api/v1/users/students', _handleListStudentsAndSocialService)
+      ..put('/api/v1/users/<id>/role', _handleChangeUserRole)
       ..get('/api/v1/tickets', _handleListTickets)
       ..post('/api/v1/tickets', _handleCreateTicket)
       ..post('/api/v1/tickets/sync', _handleBatchSyncOfflineTickets)
@@ -55,7 +58,12 @@ class ApiRouter {
         '/api/v1/tickets/<id>/assign-social-service',
         _handleAssignSocialService,
       )
+      ..post('/api/v1/tickets/<id>/request-help', _handleRequestHelpOnTicket)
       ..post('/api/v1/tickets/<id>/close', _handleCloseTicket)
+      ..get('/api/v1/social-service/hours', _handleListSocialServiceHours)
+      ..post('/api/v1/social-service/hours', _handleRecordSocialServiceHours)
+      ..get('/api/v1/laboratories', _handleListLaboratories)
+      ..put('/api/v1/laboratories/<id>', _handleUpdateLaboratoryStatus)
       ..get('/api/v1/emails/logs', _handleListEmailLogs);
 
     return const Pipeline()
@@ -791,6 +799,217 @@ class ApiRouter {
     final logs = await repository.listEmailLogs();
     return _jsonResponse(200, <String, Object?>{
       'emailLogs': logs.map((l) => l.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleDeleteOwnProfile(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final deleted = await repository.deleteUser(claims.userId);
+    return _jsonResponse(200, <String, Object?>{
+      'deleted': deleted,
+      'userId': claims.userId,
+    });
+  }
+
+  Future<Response> _handleListStudentsAndSocialService(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final users = await repository.listStudentsAndSocialService();
+    return _jsonResponse(200, <String, Object?>{
+      'users': users.map((u) => u.toSafeJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleChangeUserRole(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede modificar el tipo de usuario de alumno a servicio social.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final newRole = (body['role'] as String? ?? '').trim();
+    if (newRole != UserRoles.servicioSocial && newRole != UserRoles.alumno) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Rol destino inválido',
+        'message': 'El rol debe ser "servicio_social" o "alumno".',
+      });
+    }
+
+    final updated = await repository.changeUserRole(
+      targetUserId: id,
+      newRole: newRole,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Usuario no encontrado',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{
+      'user': updated.toSafeJson(),
+    });
+  }
+
+  Future<Response> _handleRequestHelpOnTicket(
+    Request request,
+    String id,
+  ) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final requester = await repository.findUserById(claims.userId);
+    if (requester == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final notes = (body['notes'] as String? ?? '').trim();
+    if (notes.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Motivo requerido',
+        'message': 'Describe el apoyo requerido para resolver el ticket.',
+      });
+    }
+
+    final updated = await repository.requestHelpOnTicket(
+      ticketId: id,
+      requester: requester,
+      notes: notes,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Ticket no encontrado o ya cerrado',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{
+      'ticket': updated.toJson(),
+    });
+  }
+
+  Future<Response> _handleListSocialServiceHours(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final queryStudentId = request.url.queryParameters['studentId'];
+    final effectiveStudentId = claims.role == UserRoles.servicioSocial
+        ? claims.userId
+        : queryStudentId;
+
+    final records = await repository.listSocialServiceHours(
+      studentId: effectiveStudentId,
+    );
+    final totalHours =
+        records.fold<double>(0.0, (sum, item) => sum + item.hours);
+
+    return _jsonResponse(200, <String, Object?>{
+      'totalHours': totalHours,
+      'hours': records.map((r) => r.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleRecordSocialServiceHours(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.trabajadorUdi &&
+        claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo los trabajadores de la UDI (o el Jefe) pueden registrar horas de alumnos de servicio social.',
+      );
+    }
+
+    final worker = await repository.findUserById(claims.userId);
+    if (worker == null) return _unauthorizedResponse();
+
+    final body = await _readJsonBody(request);
+    final studentId = (body['studentId'] as String? ?? '').trim();
+    final hoursRaw = body['hours'];
+    final hours = hoursRaw is num
+        ? hoursRaw.toDouble()
+        : double.tryParse(hoursRaw?.toString() ?? '') ?? 0.0;
+    final activityDescription =
+        (body['activityDescription'] as String? ?? '').trim();
+
+    if (studentId.isEmpty || hours <= 0 || activityDescription.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Datos incompletos',
+        'message':
+            'Selecciona al alumno de servicio social, ingresa horas válidas (> 0) y la actividad realizada.',
+      });
+    }
+
+    final student = await repository.findUserById(studentId);
+    if (student == null || student.role != UserRoles.servicioSocial) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Alumno de servicio social no encontrado',
+      });
+    }
+
+    final created = await repository.recordSocialServiceHours(
+      student: student,
+      worker: worker,
+      hours: hours,
+      activityDescription: activityDescription,
+    );
+
+    return _jsonResponse(201, <String, Object?>{
+      'hourRecord': created.toJson(),
+    });
+  }
+
+  Future<Response> _handleListLaboratories(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final labs = await repository.listLaboratoriesStatus();
+    return _jsonResponse(200, <String, Object?>{
+      'laboratories': labs.map((l) => l.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleUpdateLaboratoryStatus(
+    Request request,
+    String id,
+  ) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.trabajadorUdi &&
+        claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo los trabajadores de la UDI pueden registrar qué laboratorios están ocupados.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final isOccupied = body['isOccupied'] as bool? ?? false;
+    final group = body['occupiedByGroup'] as String?;
+    final subject = body['subjectOrReason'] as String?;
+
+    final updated = await repository.updateLaboratoryStatus(
+      labId: id,
+      isOccupied: isOccupied,
+      occupiedByGroup: group,
+      subjectOrReason: subject,
+      updatedByName: claims.fullName,
+    );
+
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Laboratorio no encontrado',
+      });
+    }
+
+    return _jsonResponse(200, <String, Object?>{
+      'laboratory': updated.toJson(),
     });
   }
 

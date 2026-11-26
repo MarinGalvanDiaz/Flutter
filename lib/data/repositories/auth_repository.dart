@@ -109,4 +109,15 @@ class AuthRepository {
     _currentUser = null;
     await secureStorage.clearSession();
   }
+
+  /// Permanently deletes the current user's profile and wipes the local session.
+  Future<void> deleteAccount() async {
+    final user = _currentUser;
+    if (user == null) {
+      throw StateError('No hay una sesión activa para eliminar.');
+    }
+    await apiClient.deleteOwnProfile(user.id);
+    _currentUser = null;
+    await secureStorage.clearSession();
+  }
 }

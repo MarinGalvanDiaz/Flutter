@@ -147,6 +147,50 @@ abstract class DatabaseRepository {
 
   /// Lists email delivery logs for auditing.
   Future<List<EmailLogRecord>> listEmailLogs();
+
+  /// Deletes a user account permanently (used when an ESCOM student deletes their profile).
+  Future<bool> deleteUser(String userId);
+
+  /// Modifies a user's role (e.g., Jefe UDI changing an `alumno` to `servicio_social`).
+  Future<UserRecord?> changeUserRole({
+    required String targetUserId,
+    required String newRole,
+  });
+
+  /// Lists all students (`alumno` and `servicio_social`) for role management by Jefe UDI.
+  Future<List<UserRecord>> listStudentsAndSocialService();
+
+  /// Marks a ticket as requesting help from other UDI personnel (`servicio_social` action).
+  Future<TicketRecord?> requestHelpOnTicket({
+    required String ticketId,
+    required UserRecord requester,
+    required String notes,
+  });
+
+  /// Records social service hours for a `servicio_social` student (`trabajador_udi` action).
+  Future<SocialServiceHourRecord> recordSocialServiceHours({
+    required UserRecord student,
+    required UserRecord worker,
+    required double hours,
+    required String activityDescription,
+  });
+
+  /// Lists recorded social service hours (filtered by [studentId] if provided).
+  Future<List<SocialServiceHourRecord>> listSocialServiceHours({
+    String? studentId,
+  });
+
+  /// Lists the occupancy status of all ESCOM laboratories.
+  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus();
+
+  /// Registers or updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
+  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  });
 }
 
 /// PostgreSQL implementation of [DatabaseRepository] for production servers.
@@ -268,6 +312,101 @@ class PostgresDatabaseRepository implements DatabaseRepository {
           sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
     ''');
+
+    await _db.execute('''
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_requested BOOLEAN NOT NULL DEFAULT FALSE;
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_request_notes TEXT;
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_requested_by_name VARCHAR(150);
+    ''');
+
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS social_service_hours (
+          id VARCHAR(64) PRIMARY KEY,
+          student_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          student_name VARCHAR(150) NOT NULL,
+          student_boleta VARCHAR(32) NOT NULL,
+          recorded_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+          recorded_by_name VARCHAR(150) NOT NULL,
+          hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+          activity_description TEXT NOT NULL,
+          work_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    await _db.execute('''
+      CREATE TABLE IF NOT EXISTS laboratories_status (
+          id VARCHAR(64) PRIMARY KEY,
+          name VARCHAR(120) UNIQUE NOT NULL,
+          is_occupied BOOLEAN NOT NULL DEFAULT FALSE,
+          occupied_by_group VARCHAR(120),
+          subject_or_reason VARCHAR(200),
+          updated_by_name VARCHAR(150),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    ''');
+
+    final defaultLabs = <Map<String, Object>>[
+      <String, Object>{
+        'id': 'lab_1',
+        'name': 'Laboratorio 1 - Cómputo Básico',
+        'occupied': true,
+        'group': '2CM4',
+        'subject': 'Algoritmos y Estructuras de Datos',
+      },
+      <String, Object>{
+        'id': 'lab_2',
+        'name': 'Laboratorio 2 - Redes y Telecomunicaciones',
+        'occupied': false,
+        'group': '',
+        'subject': '',
+      },
+      <String, Object>{
+        'id': 'lab_3',
+        'name': 'Laboratorio 3 - Sistemas Distribuidos',
+        'occupied': true,
+        'group': '4CM2',
+        'subject': 'Sistemas Operativos',
+      },
+      <String, Object>{
+        'id': 'lab_4',
+        'name': 'Laboratorio 4 - Ingeniería de Software',
+        'occupied': false,
+        'group': '',
+        'subject': '',
+      },
+      <String, Object>{
+        'id': 'lab_5',
+        'name': 'Laboratorio 5 - Electrónica y Arquitectura',
+        'occupied': false,
+        'group': '',
+        'subject': '',
+      },
+      <String, Object>{
+        'id': 'lab_cic',
+        'name': 'Sala CIC / Sala de Impresión UDI',
+        'occupied': false,
+        'group': '',
+        'subject': '',
+      },
+    ];
+
+    for (final lab in defaultLabs) {
+      await _db.query(
+        '''
+        INSERT INTO laboratories_status (id, name, is_occupied, occupied_by_group, subject_or_reason, updated_by_name, updated_at)
+        VALUES (@id, @name, @occupied, @group, @subject, 'Ing. Carlos Méndez (Trabajador UDI)', NOW())
+        ON CONFLICT (id) DO NOTHING
+        ''',
+        substitutionValues: <String, Object?>{
+          'id': lab['id'],
+          'name': lab['name'],
+          'occupied': lab['occupied'],
+          'group': (lab['group'] as String).isEmpty ? null : lab['group'],
+          'subject': (lab['subject'] as String).isEmpty ? null : lab['subject'],
+        },
+      );
+    }
 
     await _db.execute('''
       INSERT INTO system_alerts (id, internet_outage_active, outage_message)
@@ -973,12 +1112,215 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       closedById: t['closed_by_id'] as String?,
       closedByName: t['closed_by_name'] as String?,
       closedByEmail: t['closed_by_email'] as String?,
+      helpRequested: t['help_requested'] as bool? ?? false,
+      helpRequestNotes: t['help_request_notes'] as String?,
+      helpRequestedByName: t['help_requested_by_name'] as String?,
       createdOffline: t['created_offline'] as bool? ?? false,
       createdAt: (t['created_at'] as DateTime).toUtc(),
       assignedAt: (t['assigned_at'] as DateTime?)?.toUtc(),
       closedAt: (t['closed_at'] as DateTime?)?.toUtc(),
       updatedAt: (t['updated_at'] as DateTime).toUtc(),
     );
+  }
+
+  @override
+  Future<bool> deleteUser(String userId) async {
+    final affected = await _db.execute(
+      'DELETE FROM users WHERE id = @id',
+      substitutionValues: <String, Object?>{'id': userId},
+    );
+    return affected > 0;
+  }
+
+  @override
+  Future<UserRecord?> changeUserRole({
+    required String targetUserId,
+    required String newRole,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET role = @role, updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': targetUserId,
+        'role': newRole,
+      },
+    );
+    return findUserById(targetUserId);
+  }
+
+  @override
+  Future<List<UserRecord>> listStudentsAndSocialService() async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*,
+        (SELECT COUNT(*) FROM tickets t
+         WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+           AND t.status <> 'cerrado') AS active_count
+      FROM users u
+      WHERE u.role IN ('alumno', 'servicio_social') AND u.is_active = TRUE
+      ORDER BY u.role DESC, u.full_name ASC
+      ''',
+    );
+    return rows.map(_mapUserRow).toList();
+  }
+
+  @override
+  Future<TicketRecord?> requestHelpOnTicket({
+    required String ticketId,
+    required UserRecord requester,
+    required String notes,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE tickets
+      SET help_requested = TRUE,
+          help_request_notes = @notes,
+          help_requested_by_name = @requesterName,
+          status = 'en_proceso',
+          updated_at = NOW()
+      WHERE id = @id AND status <> 'cerrado'
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': ticketId,
+        'notes': notes.trim(),
+        'requesterName': requester.fullName,
+      },
+    );
+    return findTicketById(ticketId);
+  }
+
+  @override
+  Future<SocialServiceHourRecord> recordSocialServiceHours({
+    required UserRecord student,
+    required UserRecord worker,
+    required double hours,
+    required String activityDescription,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final id = 'hrs_${now.microsecondsSinceEpoch}';
+    await _db.query(
+      '''
+      INSERT INTO social_service_hours (
+        id, student_id, student_name, student_boleta,
+        recorded_by_id, recorded_by_name, hours,
+        activity_description, work_date, created_at
+      ) VALUES (
+        @id, @studentId, @studentName, @studentBoleta,
+        @recordedById, @recordedByName, @hours,
+        @desc, @now, @now
+      )
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': id,
+        'studentId': student.id,
+        'studentName': student.fullName,
+        'studentBoleta': student.identifier,
+        'recordedById': worker.id,
+        'recordedByName': worker.fullName,
+        'hours': hours,
+        'desc': activityDescription.trim(),
+        'now': now,
+      },
+    );
+    return SocialServiceHourRecord(
+      id: id,
+      studentId: student.id,
+      studentName: student.fullName,
+      studentBoleta: student.identifier,
+      recordedById: worker.id,
+      recordedByName: worker.fullName,
+      hours: hours,
+      activityDescription: activityDescription.trim(),
+      workDate: now,
+    );
+  }
+
+  @override
+  Future<List<SocialServiceHourRecord>> listSocialServiceHours({
+    String? studentId,
+  }) async {
+    final hasFilter = studentId != null && studentId.trim().isNotEmpty;
+    final rows = await _db.mappedResultsQuery(
+      hasFilter
+          ? 'SELECT * FROM social_service_hours WHERE student_id = @studentId ORDER BY work_date DESC'
+          : 'SELECT * FROM social_service_hours ORDER BY work_date DESC',
+      substitutionValues: hasFilter
+          ? <String, Object?>{'studentId': studentId}
+          : const <String, Object?>{},
+    );
+    return rows.map((r) {
+      final m = r['social_service_hours'] ?? r.values.first;
+      final rawHours = m['hours'];
+      final parsedHours = rawHours is num
+          ? rawHours.toDouble()
+          : double.tryParse(rawHours.toString()) ?? 0.0;
+      return SocialServiceHourRecord(
+        id: m['id'] as String,
+        studentId: m['student_id'] as String,
+        studentName: m['student_name'] as String,
+        studentBoleta: m['student_boleta'] as String,
+        recordedById: m['recorded_by_id'] as String? ?? '',
+        recordedByName: m['recorded_by_name'] as String,
+        hours: parsedHours,
+        activityDescription: m['activity_description'] as String,
+        workDate: (m['work_date'] as DateTime).toUtc(),
+      );
+    }).toList();
+  }
+
+  @override
+  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus() async {
+    final rows = await _db.mappedResultsQuery(
+      'SELECT * FROM laboratories_status ORDER BY id ASC',
+    );
+    return rows.map((r) {
+      final m = r['laboratories_status'] ?? r.values.first;
+      return LaboratoryStatusRecord(
+        id: m['id'] as String,
+        name: m['name'] as String,
+        isOccupied: m['is_occupied'] as bool? ?? false,
+        occupiedByGroup: m['occupied_by_group'] as String?,
+        subjectOrReason: m['subject_or_reason'] as String?,
+        updatedByName: m['updated_by_name'] as String?,
+        updatedAt: (m['updated_at'] as DateTime).toUtc(),
+      );
+    }).toList();
+  }
+
+  @override
+  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE laboratories_status
+      SET is_occupied = @occupied,
+          occupied_by_group = @group,
+          subject_or_reason = @subject,
+          updated_by_name = @updatedBy,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': labId,
+        'occupied': isOccupied,
+        'group': isOccupied ? occupiedByGroup?.trim() : null,
+        'subject': isOccupied ? subjectOrReason?.trim() : null,
+        'updatedBy': updatedByName,
+      },
+    );
+    final all = await listLaboratoriesStatus();
+    for (final l in all) {
+      if (l.id == labId) return l;
+    }
+    return null;
   }
 }
 
@@ -993,6 +1335,9 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   final Map<String, UserRecord> _usersById = <String, UserRecord>{};
   final Map<String, TicketRecord> _ticketsById = <String, TicketRecord>{};
   final List<EmailLogRecord> _emailLogs = <EmailLogRecord>[];
+  final List<SocialServiceHourRecord> _hoursLogs = <SocialServiceHourRecord>[];
+  final Map<String, LaboratoryStatusRecord> _labsById =
+      <String, LaboratoryStatusRecord>{};
 
   SystemAlertRecord _systemAlert = SystemAlertRecord(
     internetOutageActive: false,
@@ -1095,6 +1440,54 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       description:
           'Solicito recuperación/acceso a mi correo institucional por pérdida de credenciales y cambio de dispositivo.',
       creator: seedUsers.last,
+    );
+
+    _hoursLogs.add(
+      SocialServiceHourRecord(
+        id: 'hrs_seed_1',
+        studentId: 'usr_ss_1',
+        studentName: 'Diego Hernández (Servicio Social UDI)',
+        studentBoleta: '2022630101',
+        recordedById: 'usr_trab_1',
+        recordedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+        hours: 4.0,
+        activityDescription:
+            'Mantenimiento preventivo y configuración de red en Laboratorio 2.',
+        workDate: now.subtract(const Duration(days: 1)),
+      ),
+    );
+
+    _labsById['lab_1'] = LaboratoryStatusRecord(
+      id: 'lab_1',
+      name: 'Laboratorio 1 - Cómputo Básico',
+      isOccupied: true,
+      occupiedByGroup: '2CM4',
+      subjectOrReason: 'Algoritmos y Estructuras de Datos',
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+      updatedAt: now,
+    );
+    _labsById['lab_2'] = LaboratoryStatusRecord(
+      id: 'lab_2',
+      name: 'Laboratorio 2 - Redes y Telecomunicaciones',
+      isOccupied: false,
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+      updatedAt: now,
+    );
+    _labsById['lab_3'] = LaboratoryStatusRecord(
+      id: 'lab_3',
+      name: 'Laboratorio 3 - Sistemas Distribuidos',
+      isOccupied: true,
+      occupiedByGroup: '4CM2',
+      subjectOrReason: 'Sistemas Operativos',
+      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
+      updatedAt: now,
+    );
+    _labsById['lab_4'] = LaboratoryStatusRecord(
+      id: 'lab_4',
+      name: 'Laboratorio 4 - Ingeniería de Software',
+      isOccupied: false,
+      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
+      updatedAt: now,
     );
   }
 
@@ -1518,4 +1911,115 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   @override
   Future<List<EmailLogRecord>> listEmailLogs() async =>
       List<EmailLogRecord>.unmodifiable(_emailLogs);
+
+  @override
+  Future<bool> deleteUser(String userId) async {
+    return _usersById.remove(userId) != null;
+  }
+
+  @override
+  Future<UserRecord?> changeUserRole({
+    required String targetUserId,
+    required String newRole,
+  }) async {
+    final existing = _usersById[targetUserId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(role: newRole);
+    _usersById[targetUserId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<List<UserRecord>> listStudentsAndSocialService() async {
+    return _usersById.values
+        .where(
+          (u) =>
+              u.isActive &&
+              (u.role == UserRoles.alumno ||
+                  u.role == UserRoles.servicioSocial),
+        )
+        .map(_withLiveTicketCount)
+        .toList();
+  }
+
+  @override
+  Future<TicketRecord?> requestHelpOnTicket({
+    required String ticketId,
+    required UserRecord requester,
+    required String notes,
+  }) async {
+    final existing = _ticketsById[ticketId];
+    if (existing == null || existing.status == TicketStatuses.cerrado) {
+      return null;
+    }
+    final updated = existing.copyWith(
+      helpRequested: true,
+      helpRequestNotes: notes.trim(),
+      helpRequestedByName: requester.fullName,
+      status: TicketStatuses.enProceso,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _ticketsById[ticketId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<SocialServiceHourRecord> recordSocialServiceHours({
+    required UserRecord student,
+    required UserRecord worker,
+    required double hours,
+    required String activityDescription,
+  }) async {
+    final record = SocialServiceHourRecord(
+      id: 'hrs_${DateTime.now().microsecondsSinceEpoch}',
+      studentId: student.id,
+      studentName: student.fullName,
+      studentBoleta: student.identifier,
+      recordedById: worker.id,
+      recordedByName: worker.fullName,
+      hours: hours,
+      activityDescription: activityDescription.trim(),
+      workDate: DateTime.now().toUtc(),
+    );
+    _hoursLogs.insert(0, record);
+    return record;
+  }
+
+  @override
+  Future<List<SocialServiceHourRecord>> listSocialServiceHours({
+    String? studentId,
+  }) async {
+    if (studentId != null && studentId.trim().isNotEmpty) {
+      return _hoursLogs.where((h) => h.studentId == studentId).toList();
+    }
+    return List<SocialServiceHourRecord>.unmodifiable(_hoursLogs);
+  }
+
+  @override
+  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus() async {
+    return _labsById.values.toList();
+  }
+
+  @override
+  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  }) async {
+    final existing = _labsById[labId];
+    if (existing == null) return null;
+    final updated = LaboratoryStatusRecord(
+      id: existing.id,
+      name: existing.name,
+      isOccupied: isOccupied,
+      occupiedByGroup: isOccupied ? occupiedByGroup?.trim() : null,
+      subjectOrReason: isOccupied ? subjectOrReason?.trim() : null,
+      updatedByName: updatedByName,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _labsById[labId] = updated;
+    return updated;
+  }
 }

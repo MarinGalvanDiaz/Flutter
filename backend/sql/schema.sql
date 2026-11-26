@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS tickets (
     closed_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
     closed_by_name VARCHAR(150),
     closed_by_email VARCHAR(150),
+    help_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    help_request_notes TEXT,
+    help_requested_by_name VARCHAR(150),
     created_offline BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     assigned_at TIMESTAMPTZ,
@@ -132,6 +135,37 @@ CREATE TABLE IF NOT EXISTS email_logs (
     delivery_status VARCHAR(32) NOT NULL,
     error_message TEXT,
     sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ----------------------------------------------------------------------------
+-- 6. Registro de Horas de Alumnos de Servicio Social (Registradas por Trabajadores UDI)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS social_service_hours (
+    id VARCHAR(64) PRIMARY KEY,
+    student_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    student_name VARCHAR(150) NOT NULL,
+    student_boleta VARCHAR(32) NOT NULL,
+    recorded_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+    recorded_by_name VARCHAR(150) NOT NULL,
+    hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+    activity_description TEXT NOT NULL,
+    work_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ss_hours_student ON social_service_hours(student_id);
+
+-- ----------------------------------------------------------------------------
+-- 7. Estado de Ocupación de Laboratorios ESCOM (Registrado por Trabajadores UDI)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS laboratories_status (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(120) UNIQUE NOT NULL,
+    is_occupied BOOLEAN NOT NULL DEFAULT FALSE,
+    occupied_by_group VARCHAR(120),
+    subject_or_reason VARCHAR(200),
+    updated_by_name VARCHAR(150),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ----------------------------------------------------------------------------

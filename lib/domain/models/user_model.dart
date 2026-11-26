@@ -111,6 +111,7 @@ class UserModel {
   UserModel copyWith({
     String? fullName,
     String? email,
+    UserRole? role,
     String? phone,
     String? avatarUrl,
     int? activeAssignedTickets,
@@ -120,7 +121,7 @@ class UserModel {
       identifier: identifier,
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
-      role: role,
+      role: role ?? this.role,
       phone: phone ?? this.phone,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       activeAssignedTickets:

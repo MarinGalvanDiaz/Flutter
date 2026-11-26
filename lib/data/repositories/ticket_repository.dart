@@ -1,6 +1,7 @@
 import '../../domain/models/pending_report_model.dart';
 import '../../domain/models/system_alert_model.dart';
 import '../../domain/models/ticket_model.dart';
+import '../../domain/models/udi_operations_models.dart';
 import '../../domain/models/user_model.dart';
 import '../services/api_client_service.dart';
 import '../services/connectivity_sync_service.dart';
@@ -321,4 +322,81 @@ class TicketRepository {
     );
     return result;
   }
+
+  /// Lists all students (`alumno` and `servicio_social`) for role modification by Jefe UDI.
+  Future<List<UserModel>> getStudentsAndSocialService() =>
+      apiClient.fetchStudentsAndSocialService();
+
+  /// Changes a user's role between `alumno` and `servicio_social` (`jefe_udi` action).
+  Future<UserModel> changeUserRole({
+    required String targetUserId,
+    required UserRole newRole,
+  }) =>
+      apiClient.changeUserRole(targetUserId: targetUserId, newRole: newRole);
+
+  /// Requests help from other UDI personnel on a ticket (`servicio_social` action).
+  Future<TicketModel> requestHelpOnTicket({
+    required String ticketId,
+    required UserModel requester,
+    required String notes,
+  }) async {
+    final updated = await apiClient.requestHelpOnTicket(
+      ticketId: ticketId,
+      requester: requester,
+      notes: notes,
+    );
+    await localDatabase.cacheTickets(<TicketModel>[updated]);
+    await notificationService.showNotification(
+      title: 'Solicitud de Ayuda UDI (${updated.folio})',
+      body: '${requester.fullName} solicitó apoyo técnico: $notes',
+    );
+    return updated;
+  }
+
+  /// Fetches social service hours registered for a student (or all students).
+  Future<List<SocialServiceHourModel>> getSocialServiceHours({
+    String? studentId,
+  }) =>
+      apiClient.fetchSocialServiceHours(studentId: studentId);
+
+  /// Registers social service hours for a `servicio_social` student (`trabajador_udi` action).
+  Future<SocialServiceHourModel> recordSocialServiceHours({
+    required UserModel student,
+    required UserModel worker,
+    required double hours,
+    required String activityDescription,
+  }) async {
+    final record = await apiClient.recordSocialServiceHours(
+      student: student,
+      worker: worker,
+      hours: hours,
+      activityDescription: activityDescription,
+    );
+    await notificationService.showNotification(
+      title: 'Horas de Servicio Social Registradas',
+      body:
+          'Se registraron ${hours.toStringAsFixed(1)} hrs para ${student.fullName}.',
+    );
+    return record;
+  }
+
+  /// Lists all ESCOM laboratories and whether they are currently occupied.
+  Future<List<LaboratoryStatusModel>> getLaboratoriesStatus() =>
+      apiClient.fetchLaboratoriesStatus();
+
+  /// Updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
+  Future<LaboratoryStatusModel> updateLaboratoryStatus({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  }) =>
+      apiClient.updateLaboratoryStatus(
+        labId: labId,
+        isOccupied: isOccupied,
+        updatedByName: updatedByName,
+        occupiedByGroup: occupiedByGroup,
+        subjectOrReason: subjectOrReason,
+      );
 }

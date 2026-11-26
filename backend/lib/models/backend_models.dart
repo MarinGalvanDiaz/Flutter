@@ -93,6 +93,7 @@ class UserRecord {
     String? fullName,
     String? email,
     String? passwordHash,
+    String? role,
     String? avatarUrl,
     String? phone,
     bool? isActive,
@@ -104,7 +105,7 @@ class UserRecord {
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       passwordHash: passwordHash ?? this.passwordHash,
-      role: role,
+      role: role ?? this.role,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       phone: phone ?? this.phone,
       isActive: isActive ?? this.isActive,
@@ -168,6 +169,9 @@ class TicketRecord {
     this.closedById,
     this.closedByName,
     this.closedByEmail,
+    this.helpRequested = false,
+    this.helpRequestNotes,
+    this.helpRequestedByName,
     this.createdOffline = false,
     this.assignedAt,
     this.closedAt,
@@ -197,6 +201,9 @@ class TicketRecord {
   final String? closedById;
   final String? closedByName;
   final String? closedByEmail;
+  final bool helpRequested;
+  final String? helpRequestNotes;
+  final String? helpRequestedByName;
   final bool createdOffline;
   final DateTime createdAt;
   final DateTime? assignedAt;
@@ -229,6 +236,9 @@ class TicketRecord {
         'closedById': closedById,
         'closedByName': closedByName,
         'closedByEmail': closedByEmail,
+        'helpRequested': helpRequested,
+        'helpRequestNotes': helpRequestNotes,
+        'helpRequestedByName': helpRequestedByName,
         'createdOffline': createdOffline,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'assignedAt': assignedAt?.toUtc().toIso8601String(),
@@ -253,6 +263,9 @@ class TicketRecord {
     String? closedById,
     String? closedByName,
     String? closedByEmail,
+    bool? helpRequested,
+    String? helpRequestNotes,
+    String? helpRequestedByName,
     DateTime? assignedAt,
     DateTime? closedAt,
     DateTime? updatedAt,
@@ -285,6 +298,9 @@ class TicketRecord {
       closedById: closedById ?? this.closedById,
       closedByName: closedByName ?? this.closedByName,
       closedByEmail: closedByEmail ?? this.closedByEmail,
+      helpRequested: helpRequested ?? this.helpRequested,
+      helpRequestNotes: helpRequestNotes ?? this.helpRequestNotes,
+      helpRequestedByName: helpRequestedByName ?? this.helpRequestedByName,
       createdOffline: createdOffline,
       createdAt: createdAt,
       assignedAt: assignedAt ?? this.assignedAt,
@@ -292,6 +308,76 @@ class TicketRecord {
       updatedAt: updatedAt ?? DateTime.now().toUtc(),
     );
   }
+}
+
+/// Represents a record of social service hours registered by a UDI worker.
+class SocialServiceHourRecord {
+  /// Creates a [SocialServiceHourRecord].
+  const SocialServiceHourRecord({
+    required this.id,
+    required this.studentId,
+    required this.studentName,
+    required this.studentBoleta,
+    required this.recordedById,
+    required this.recordedByName,
+    required this.hours,
+    required this.activityDescription,
+    required this.workDate,
+  });
+
+  final String id;
+  final String studentId;
+  final String studentName;
+  final String studentBoleta;
+  final String recordedById;
+  final String recordedByName;
+  final double hours;
+  final String activityDescription;
+  final DateTime workDate;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'id': id,
+        'studentId': studentId,
+        'studentName': studentName,
+        'studentBoleta': studentBoleta,
+        'recordedById': recordedById,
+        'recordedByName': recordedByName,
+        'hours': hours,
+        'activityDescription': activityDescription,
+        'workDate': workDate.toUtc().toIso8601String(),
+      };
+}
+
+/// Represents the occupancy state of an ESCOM computer laboratory.
+class LaboratoryStatusRecord {
+  /// Creates a [LaboratoryStatusRecord].
+  const LaboratoryStatusRecord({
+    required this.id,
+    required this.name,
+    required this.isOccupied,
+    required this.updatedAt,
+    this.occupiedByGroup,
+    this.subjectOrReason,
+    this.updatedByName,
+  });
+
+  final String id;
+  final String name;
+  final bool isOccupied;
+  final String? occupiedByGroup;
+  final String? subjectOrReason;
+  final String? updatedByName;
+  final DateTime updatedAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'id': id,
+        'name': name,
+        'isOccupied': isOccupied,
+        'occupiedByGroup': occupiedByGroup,
+        'subjectOrReason': subjectOrReason,
+        'updatedByName': updatedByName,
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+      };
 }
 
 /// Represents a record of an email dispatched through Mailtrap.

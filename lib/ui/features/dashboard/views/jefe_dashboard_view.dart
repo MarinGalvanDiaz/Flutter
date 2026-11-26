@@ -187,6 +187,103 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
+  Future<void> _showRoleConversionSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return ListenableBuilder(
+          listenable: ticketsViewModel,
+          builder: (context, _) {
+            final users = ticketsViewModel.allStudentAndSocialServiceUsers;
+            return Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Text(
+                    'Modificar Tipo de Usuario (Alumno ↔ Servicio Social)',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Como Jefe de la UDI puedes habilitar a un Alumno de la ESCOM como Alumno de Servicio Social (o regresarlo a Alumno):',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: users.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, idx) {
+                        final u = users[idx];
+                        final isSocialService =
+                            u.role == UserRole.servicioSocial;
+                        final targetRole = isSocialService
+                            ? UserRole.alumno
+                            : UserRole.servicioSocial;
+
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            backgroundColor: isSocialService
+                                ? const Color(0xFF0D9488)
+                                : EscomTheme.escomCyan,
+                            child: Icon(
+                              isSocialService
+                                  ? Icons.school_rounded
+                                  : Icons.person_outline_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            u.fullName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            'Boleta: ${u.identifier} • Rol actual: ${u.role.displayName}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: FilledButton.tonal(
+                            onPressed: () {
+                              ticketsViewModel.changeStudentRole(
+                                targetUserId: u.id,
+                                newRole: targetRole,
+                              );
+                            },
+                            child: Text(
+                              isSocialService
+                                  ? 'Pasar a Alumno'
+                                  : 'Pasar a S. Social',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final alert = ticketsViewModel.systemAlert;
@@ -357,6 +454,14 @@ class JefeDashboardView extends StatelessWidget {
             icon: const Icon(Icons.bolt_rounded),
             label: const Text(
               'Mandar Pendientes a los Elementos (Auto-Asignar Equitativo)',
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () => _showRoleConversionSheet(context),
+            icon: const Icon(Icons.swap_horiz_rounded),
+            label: const Text(
+              'Modificar Tipo de Usuario (Alumno ↔ Servicio Social)',
             ),
           ),
           const SizedBox(height: 16),

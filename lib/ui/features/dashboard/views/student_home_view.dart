@@ -81,8 +81,8 @@ class StudentHomeView extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: _QuickLaunchCard(
-                  title: 'Mal Funcionamiento de Equipo',
-                  subtitle: 'Envía descripción y foto opcional del problema',
+                  title: 'Problema en Laboratorio / Equipo',
+                  subtitle: 'Solicitar ayuda por equipo con falla (Foto + Desc)',
                   icon: Icons.computer_rounded,
                   color: EscomTheme.escomBlue,
                   onTap: () => _openCreateReport(
@@ -95,7 +95,7 @@ class StudentHomeView extends StatelessWidget {
               Expanded(
                 child: _QuickLaunchCard(
                   title: 'Pérdida de Correo Institucional',
-                  subtitle: 'Solicitar correo @alumno.ipn.mx directamente',
+                  subtitle: 'Reportar pérdida de acceso a @alumno.ipn.mx',
                   icon: Icons.alternate_email_rounded,
                   color: EscomTheme.ipnGuinda,
                   onTap: () => _openCreateReport(
@@ -106,7 +106,63 @@ class StudentHomeView extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+
+          // Live ESCOM Laboratories Occupancy Strip
+          if (ticketsViewModel.laboratories.isNotEmpty) ...<Widget>[
+            const Text(
+              'Estado de Laboratorios ESCOM (En Tiempo Real)',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: ticketsViewModel.laboratories.map((lab) {
+                  final color = lab.isOccupied
+                      ? EscomTheme.outageAlertRed
+                      : EscomTheme.successGreen;
+                  return Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: color.withValues(alpha: 0.35)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          lab.isOccupied
+                              ? Icons.lock_clock_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 14,
+                          color: color,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${lab.name.split(" - ").first}: ${lab.isOccupied ? "Ocupado (${lab.occupiedByGroup ?? "Grupo"})" : "Libre"}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // 4. Student's Reports Section with Search & Filters (RF2)
           const Text(

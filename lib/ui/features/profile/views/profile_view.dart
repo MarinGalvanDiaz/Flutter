@@ -27,6 +27,8 @@ class _ProfileViewState extends State<ProfileView> {
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
   final TextEditingController _newPasswordController = TextEditingController();
+  final TextEditingController _confirmNewPasswordController =
+      TextEditingController();
   Map<String, dynamic>? _liveBackendEnv;
   bool _checkingEnv = false;
 
@@ -57,20 +59,34 @@ class _ProfileViewState extends State<ProfileView> {
     _nameController.dispose();
     _phoneController.dispose();
     _newPasswordController.dispose();
+    _confirmNewPasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _saveProfile() async {
     final newPass = _newPasswordController.text.trim();
-    if (newPass.isNotEmpty && newPass.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Si deseas cambiar tu contraseña, debe tener mínimo 8 caracteres.',
+    final confirmPass = _confirmNewPasswordController.text.trim();
+    if (newPass.isNotEmpty || confirmPass.isNotEmpty) {
+      if (newPass.length < 8) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Si deseas cambiar tu contraseña, debe tener mínimo 8 caracteres.',
+            ),
           ),
-        ),
-      );
-      return;
+        );
+        return;
+      }
+      if (newPass != confirmPass) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Las dos contraseñas no coinciden. Debes escribirla igual 2 veces.',
+            ),
+          ),
+        );
+        return;
+      }
     }
 
     final ok = await widget.authViewModel.updateProfile(
@@ -81,11 +97,43 @@ class _ProfileViewState extends State<ProfileView> {
 
     if (ok && mounted) {
       _newPasswordController.clear();
+      _confirmNewPasswordController.clear();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Perfil y credenciales actualizados con éxito.'),
         ),
       );
+    }
+  }
+
+  Future<void> _confirmDeleteProfile() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          title: const Text('Eliminar Perfil / Cuenta'),
+          content: const Text(
+            '¿Estás seguro de que deseas eliminar permanentemente tu perfil del sistema de la UDI ESCOM? Esta acción no se puede deshacer.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: EscomTheme.outageAlertRed,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Sí, Eliminar mi Perfil'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      await widget.authViewModel.deleteAccount();
     }
   }
 
@@ -209,6 +257,16 @@ class _ProfileViewState extends State<ProfileView> {
                           labelText:
                               'Nueva Contraseña (Opcional • Se cifrará con BCrypt)',
                           prefixIcon: Icon(Icons.lock_reset_rounded),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _confirmNewPasswordController,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText:
+                              'Confirmar Nueva Contraseña (Escribir por 2da vez)',
+                          prefixIcon: Icon(Icons.verified_user_outlined),
                         ),
                       ),
                       const SizedBox(height: 14),
@@ -357,6 +415,17 @@ class _ProfileViewState extends State<ProfileView> {
                 onPressed: widget.authViewModel.logout,
                 icon: const Icon(Icons.logout_rounded),
                 label: const Text('Cerrar Sesión Segura (Eliminar Token JWT)'),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: EscomTheme.outageAlertRed,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+                onPressed: _confirmDeleteProfile,
+                icon: const Icon(Icons.person_remove_alt_1_rounded),
+                label: const Text('Eliminar mi Perfil Permanentemente'),
               ),
             ],
           ),

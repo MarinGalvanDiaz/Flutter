@@ -42,6 +42,7 @@ class _CreateReportViewState extends State<CreateReportView> {
   final TextEditingController _equipmentController = TextEditingController();
   String _selectedLaboratory = 'Laboratorio 1 - Cómputo Básico';
   String? _problemPhotoBase64;
+  String? _photoValidationError;
 
   static const List<String> _escomLabs = <String>[
     'Laboratorio 1 - Cómputo Básico',
@@ -72,13 +73,24 @@ class _CreateReportViewState extends State<CreateReportView> {
         ? await widget.photoService.captureFromCamera()
         : await widget.photoService.pickFromGallery();
     if (encoded != null && mounted) {
-      setState(() => _problemPhotoBase64 = encoded);
+      setState(() {
+        _problemPhotoBase64 = encoded;
+        _photoValidationError = null;
+      });
     }
   }
 
   Future<void> _submitReport() async {
     if (_selectedType == TicketType.malFuncionamiento) {
       if (!_formKey.currentState!.validate()) return;
+    }
+
+    if (_problemPhotoBase64 == null || _problemPhotoBase64!.trim().isEmpty) {
+      setState(() {
+        _photoValidationError =
+            'Obligatorio: Para levantar un ticket debes añadir una fotografía de evidencia.';
+      });
+      return;
     }
 
     final title = _selectedType == TicketType.perdidaCorreo
@@ -102,9 +114,7 @@ class _CreateReportViewState extends State<CreateReportView> {
       equipmentCode: _selectedType == TicketType.malFuncionamiento
           ? _equipmentController.text.trim()
           : null,
-      problemPhotoBase64: _selectedType == TicketType.malFuncionamiento
-          ? _problemPhotoBase64
-          : null,
+      problemPhotoBase64: _problemPhotoBase64,
     );
 
     if (ok && mounted) {
@@ -332,9 +342,9 @@ class _CreateReportViewState extends State<CreateReportView> {
               ),
               const SizedBox(height: 16),
 
-              // Optional Photo of the Problem
+              // Mandatory Photo of the Problem / Evidence
               const Text(
-                'Fotografía del Problema (Opcional)',
+                'Fotografía de Evidencia (* Obligatoria para levantar ticket)',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   fontSize: 13.5,
@@ -342,7 +352,7 @@ class _CreateReportViewState extends State<CreateReportView> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Puedes tomar una foto con la cámara o elegirla de tu galería.',
+                'Para levantar un ticket debes añadir una foto con la cámara o desde tu galería.',
                 style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 10),
@@ -365,6 +375,17 @@ class _CreateReportViewState extends State<CreateReportView> {
                   ),
                 ],
               ),
+              if (_photoValidationError != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  _photoValidationError!,
+                  style: const TextStyle(
+                    color: EscomTheme.outageAlertRed,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
               if (_problemPhotoBase64 != null) ...<Widget>[
                 const SizedBox(height: 12),
                 Container(
@@ -488,6 +509,56 @@ class _CreateReportViewState extends State<CreateReportView> {
               label: 'Trámite:',
               value: 'Reposición / Recuperación de Correo @alumno.ipn.mx',
             ),
+            const SizedBox(height: 14),
+            const Text(
+              'Fotografía de Credencial / Evidencia (* Obligatoria para levantar ticket)',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(true),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Cámara'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickPhoto(false),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Galería'),
+                  ),
+                ),
+              ],
+            ),
+            if (_problemPhotoBase64 != null) ...<Widget>[
+              const SizedBox(height: 10),
+              const Text(
+                '✓ Fotografía adjuntada correctamente.',
+                style: TextStyle(
+                  color: EscomTheme.successGreen,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+            if (_photoValidationError != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                _photoValidationError!,
+                style: const TextStyle(
+                  color: EscomTheme.outageAlertRed,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(12),

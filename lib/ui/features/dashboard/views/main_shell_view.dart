@@ -140,7 +140,8 @@ class _MainShellViewState extends State<MainShellView> {
               ),
             ],
           ),
-          floatingActionButton: user.role == UserRole.alumno &&
+          floatingActionButton: (user.role == UserRole.alumno ||
+                      user.role == UserRole.trabajadorUdi) &&
                   _selectedIndex == 0
               ? FloatingActionButton.extended(
                   backgroundColor: EscomTheme.escomBlue,

@@ -6,6 +6,7 @@ import '../../../../data/services/connectivity_sync_service.dart';
 import '../../../../domain/models/pending_report_model.dart';
 import '../../../../domain/models/system_alert_model.dart';
 import '../../../../domain/models/ticket_model.dart';
+import '../../../../domain/models/udi_operations_models.dart';
 import '../../../../domain/models/user_model.dart';
 
 /// MVVM ViewModel managing tickets CRUD, real-time search & filtering (RF2),
@@ -30,6 +31,9 @@ class TicketsViewModel extends ChangeNotifier {
   List<PendingReportModel> _pendingOfflineReports = <PendingReportModel>[];
   List<UserModel> _workers = <UserModel>[];
   List<UserModel> _socialServiceStudents = <UserModel>[];
+  List<UserModel> _allStudentAndSocialServiceUsers = <UserModel>[];
+  List<SocialServiceHourModel> _socialServiceHours = <SocialServiceHourModel>[];
+  List<LaboratoryStatusModel> _laboratories = <LaboratoryStatusModel>[];
   SystemAlertModel _systemAlert = SystemAlertModel.initial();
 
   String _searchQuery = '';
@@ -88,6 +92,20 @@ class TicketsViewModel extends ChangeNotifier {
 
   /// Active Social Service students sorted by lowest active ticket count.
   List<UserModel> get socialServiceStudents => _socialServiceStudents;
+
+  /// All registered `alumno` and `servicio_social` users for role modification by Jefe UDI.
+  List<UserModel> get allStudentAndSocialServiceUsers =>
+      _allStudentAndSocialServiceUsers;
+
+  /// Registered social service hours for the active student or all students.
+  List<SocialServiceHourModel> get socialServiceHours => _socialServiceHours;
+
+  /// Total accumulated hours in [_socialServiceHours].
+  double get totalSocialServiceHours =>
+      _socialServiceHours.fold<double>(0.0, (sum, item) => sum + item.hours);
+
+  /// Real-time occupancy status of all ESCOM laboratories.
+  List<LaboratoryStatusModel> get laboratories => _laboratories;
 
   /// Global Internet Outage Alert state controlled by `jefe_udi`.
   SystemAlertModel get systemAlert => _systemAlert;
@@ -164,12 +182,19 @@ class TicketsViewModel extends ChangeNotifier {
       _pendingOfflineReports =
           await ticketRepository.getPendingOfflineReports();
       _allTickets = await ticketRepository.getTicketsForUser(user);
+      _laboratories = await ticketRepository.getLaboratoriesStatus();
 
       if (user.role == UserRole.jefeUdi ||
           user.role == UserRole.trabajadorUdi) {
         _workers = await ticketRepository.getWorkers();
         _socialServiceStudents =
             await ticketRepository.getSocialServiceStudents();
+        _allStudentAndSocialServiceUsers =
+            await ticketRepository.getStudentsAndSocialService();
+        _socialServiceHours = await ticketRepository.getSocialServiceHours();
+      } else if (user.role == UserRole.servicioSocial) {
+        _socialServiceHours =
+            await ticketRepository.getSocialServiceHours(studentId: user.id);
       }
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
@@ -531,6 +556,112 @@ class TicketsViewModel extends ChangeNotifier {
     _lastFeedbackMessage = null;
     _errorMessage = null;
     notifyListeners();
+  }
+
+  /// Jefe de la UDI action: Modifies a user's type from `alumno` to `servicio_social`
+  /// (or back to `alumno`).
+  Future<bool> changeStudentRole({
+    required String targetUserId,
+    required UserRole newRole,
+  }) async {
+    try {
+      final updated = await ticketRepository.changeUserRole(
+        targetUserId: targetUserId,
+        newRole: newRole,
+      );
+      _allStudentAndSocialServiceUsers =
+          await ticketRepository.getStudentsAndSocialService();
+      _socialServiceStudents =
+          await ticketRepository.getSocialServiceStudents();
+      _lastFeedbackMessage =
+          'Tipo de usuario de ${updated.fullName} cambiado a ${newRole.displayName}.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Trabajador de la UDI action: Registers social service hours for a student.
+  Future<bool> recordHoursForSocialService({
+    required UserModel student,
+    required UserModel worker,
+    required double hours,
+    required String activityDescription,
+  }) async {
+    try {
+      await ticketRepository.recordSocialServiceHours(
+        student: student,
+        worker: worker,
+        hours: hours,
+        activityDescription: activityDescription,
+      );
+      _socialServiceHours = await ticketRepository.getSocialServiceHours();
+      _lastFeedbackMessage =
+          'Registradas ${hours.toStringAsFixed(1)} hrs de Servicio Social para ${student.fullName}.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Trabajador de la UDI action: Registers whether a laboratory is occupied or free.
+  Future<bool> updateLaboratoryOccupancy({
+    required String labId,
+    required bool isOccupied,
+    required String updatedByName,
+    String? occupiedByGroup,
+    String? subjectOrReason,
+  }) async {
+    try {
+      final updated = await ticketRepository.updateLaboratoryStatus(
+        labId: labId,
+        isOccupied: isOccupied,
+        updatedByName: updatedByName,
+        occupiedByGroup: occupiedByGroup,
+        subjectOrReason: subjectOrReason,
+      );
+      _laboratories = await ticketRepository.getLaboratoriesStatus();
+      _lastFeedbackMessage = updated.isOccupied
+          ? '${updated.name} registrado como OCUPADO (${updated.occupiedByGroup ?? "Sin grupo"}).'
+          : '${updated.name} marcado como DISPONIBLE.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Alumno de Servicio Social action: Requests help from other UDI personnel
+  /// to solve a problem on an assigned ticket.
+  Future<bool> requestHelpFromUdi({
+    required String ticketId,
+    required UserModel requester,
+    required String notes,
+  }) async {
+    try {
+      final updated = await ticketRepository.requestHelpOnTicket(
+        ticketId: ticketId,
+        requester: requester,
+        notes: notes,
+      );
+      _allTickets = await ticketRepository.getTicketsForUser(requester);
+      _lastFeedbackMessage =
+          'Solicitud de ayuda enviada al personal de la UDI para el ticket ${updated.folio}.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
   }
 
   @override

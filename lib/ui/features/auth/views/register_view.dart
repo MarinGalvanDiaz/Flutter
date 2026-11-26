@@ -24,6 +24,8 @@ class _RegisterViewState extends State<RegisterView> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
   UserRole _selectedRole = UserRole.alumno;
 
   @override
@@ -33,6 +35,7 @@ class _RegisterViewState extends State<RegisterView> {
     _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -180,6 +183,25 @@ class _RegisterViewState extends State<RegisterView> {
                           validator: (val) {
                             if (val == null || val.length < 8) {
                               return 'Por seguridad BCrypt, usa al menos 8 caracteres.';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _confirmPasswordController,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Confirmar Contraseña (Escribir por 2da vez)',
+                            prefixIcon: Icon(Icons.lock_reset_rounded),
+                          ),
+                          validator: (val) {
+                            if (val == null || val.isEmpty) {
+                              return 'Escribe nuevamente tu contraseña para confirmar.';
+                            }
+                            if (val != _passwordController.text) {
+                              return 'Las contraseñas no coinciden. Verifica ambos campos.';
                             }
                             return null;
                           },
