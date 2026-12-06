@@ -12,13 +12,11 @@ import '../../tickets/views/create_report_view.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Home view for ESCOM Students (`alumno`):
-/// - Shows the Global Internet Outage Banner whenever the Jefe UDI activates it.
-/// - Shows the SQLite Offline Persistence queue & automatic sync status.
-/// - Provides 1-tap cards to create either report type:
-///   1. Mal funcionamiento del equipo (description + optional photo)
-///   2. Pérdida del correo institucional (direct email request only)
-/// - Lists the student's reports with real-time search and status filtering.
+/// Dedicated "Mis Reportes" menu for ESCOM Students (`alumno`):
+/// - Displays the Global Internet Outage Banner whenever activated by Jefe UDI.
+/// - Displays SQLite Offline Persistence queue & automatic sync status.
+/// - Lists the student's reports with real-time search and quick navigation to
+///   the dedicated "Levantar Reporte" menu.
 class StudentHomeView extends StatelessWidget {
   /// Creates a [StudentHomeView].
   const StudentHomeView({
@@ -26,13 +24,20 @@ class StudentHomeView extends StatelessWidget {
     required this.currentUser,
     required this.ticketsViewModel,
     required this.photoService,
+    this.onNavigateToReportMenu,
   });
 
   final UserModel currentUser;
   final TicketsViewModel ticketsViewModel;
   final HardwarePhotoService photoService;
+  final VoidCallback? onNavigateToReportMenu;
 
   void _openCreateReport(BuildContext context, TicketType initialType) {
+    if (onNavigateToReportMenu != null &&
+        initialType == TicketType.malFuncionamiento) {
+      onNavigateToReportMenu!();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<bool>(
         builder: (_) => CreateReportView(
@@ -54,10 +59,7 @@ class StudentHomeView extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          // 1. Global Internet Outage Alert Banner (if activated by Jefe UDI)
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
-
-          // 2. Offline Persistence & Auto-Upload Banner
           OfflineSyncBanner(
             isOnline: ticketsViewModel.isOnline,
             pendingOfflineCount: ticketsViewModel.pendingOfflineReports.length,
@@ -68,21 +70,13 @@ class StudentHomeView extends StatelessWidget {
                 ticketsViewModel.toggleSimulatedOfflineMode,
           ),
 
-          // 3. Quick Launch Cards for the 2 Report Types
-          const Text(
-            '¿Qué incidencia deseas reportar a la UDI?',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 10),
+          // Quick access cards to lift Laboratory Equipment (PC 1-37 / Proyector / A/C) or Institutional Email report
           Row(
             children: <Widget>[
               Expanded(
                 child: _QuickLaunchCard(
-                  title: 'Problema en Laboratorio / Equipo',
-                  subtitle: 'Solicitar ayuda por equipo con falla (Foto + Desc)',
+                  title: 'Falla en Laboratorio',
+                  subtitle: 'PC (1-37), Proyector o A/C con foto',
                   icon: Icons.computer_rounded,
                   color: EscomTheme.escomBlue,
                   onTap: () => _openCreateReport(
@@ -94,8 +88,8 @@ class StudentHomeView extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: _QuickLaunchCard(
-                  title: 'Pérdida de Correo Institucional',
-                  subtitle: 'Reportar pérdida de acceso a @alumno.ipn.mx',
+                  title: 'Pérdida de Correo',
+                  subtitle: 'Recuperar acceso @alumno.ipn.mx',
                   icon: Icons.alternate_email_rounded,
                   color: EscomTheme.ipnGuinda,
                   onTap: () => _openCreateReport(
@@ -106,65 +100,8 @@ class StudentHomeView extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
 
-          // Live ESCOM Laboratories Occupancy Strip
-          if (ticketsViewModel.laboratories.isNotEmpty) ...<Widget>[
-            const Text(
-              'Estado de Laboratorios ESCOM (En Tiempo Real)',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ticketsViewModel.laboratories.map((lab) {
-                  final color = lab.isOccupied
-                      ? EscomTheme.outageAlertRed
-                      : EscomTheme.successGreen;
-                  return Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: color.withValues(alpha: 0.35)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          lab.isOccupied
-                              ? Icons.lock_clock_rounded
-                              : Icons.check_circle_outline_rounded,
-                          size: 14,
-                          color: color,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${lab.name.split(" - ").first}: ${lab.isOccupied ? "Ocupado (${lab.occupiedByGroup ?? "Grupo"})" : "Libre"}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: color,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          // 4. Student's Reports Section with Search & Filters (RF2)
           const Text(
             'Mis Reportes Levantados',
             style: TextStyle(
@@ -176,7 +113,7 @@ class StudentHomeView extends StatelessWidget {
           TextField(
             onChanged: ticketsViewModel.setSearchQuery,
             decoration: const InputDecoration(
-              hintText: 'Buscar por folio, laboratorio o descripción...',
+              hintText: 'Buscar por folio, laboratorio, PC o descripción...',
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
@@ -197,7 +134,7 @@ class StudentHomeView extends StatelessWidget {
                     ),
                     SizedBox(height: 8),
                     Text(
-                      'Aún no has levantado reportes. Selecciona una de las dos opciones superiores para comenzar.',
+                      'Aún no has levantado reportes. Usa el menú "Levantar Reporte" o las tarjetas superiores para comenzar.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),

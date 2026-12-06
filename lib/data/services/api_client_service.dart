@@ -54,8 +54,8 @@ class ApiClientService {
   final List<MailtrapDispatchSummary> _mailtrapLogs =
       <MailtrapDispatchSummary>[];
   final List<SocialServiceHourModel> _localHours = <SocialServiceHourModel>[];
-  final Map<String, LaboratoryStatusModel> _localLabs =
-      <String, LaboratoryStatusModel>{};
+  final Map<String, LaboratorySlotOccupancyModel> _localLabOccupancy =
+      <String, LaboratorySlotOccupancyModel>{};
 
   SystemAlertModel _localAlert = SystemAlertModel.initial();
   int _localFolioSeq = 3;
@@ -133,10 +133,10 @@ class ApiClientService {
       folio: 'UDI-2026-0001',
       type: TicketType.malFuncionamiento,
       status: TicketStatus.abierto,
-      title: 'PC-08 no enciende en Laboratorio 2 de Redes',
+      title: 'PC-08 no enciende en 1104: Laboratorio de Redes',
       description:
           'El equipo no da video al encender la fuente de poder y emite 3 pitidos de BIOS.',
-      laboratory: 'Laboratorio 2 - Redes',
+      laboratory: '1104: Laboratorio de Redes',
       equipmentCode: 'PC-08',
       createdById: 'usr_alum_1',
       createdByName: 'Alejandro Ramírez (Alumno ESCOM)',
@@ -166,6 +166,8 @@ class ApiClientService {
       updatedAt: now.subtract(const Duration(hours: 1)),
     );
 
+    final seedCheckIn = DateTime(now.year, now.month, now.day, 10, 0);
+    final seedCheckOut = DateTime(now.year, now.month, now.day, 14, 0);
     _localHours.add(
       SocialServiceHourModel(
         id: 'hrs_seed_1',
@@ -174,49 +176,34 @@ class ApiClientService {
         studentBoleta: '2022630101',
         recordedById: 'usr_trab_1',
         recordedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+        checkIn: seedCheckIn,
+        checkOut: seedCheckOut,
         hours: 4.0,
-        activityDescription:
-            'Mantenimiento preventivo y configuración de red en Laboratorio 2.',
-        workDate: now.subtract(const Duration(days: 1)),
+        activityDescription: 'Soporte preventivo en 1104: Laboratorio de Redes.',
+        workDate: seedCheckIn,
       ),
     );
 
-    _localLabs['lab_1'] = LaboratoryStatusModel(
-      id: 'lab_1',
-      name: 'Laboratorio 1 - Cómputo Básico',
+    final today = EscomCatalog.formatDate(now);
+    _localLabOccupancy['${today}_1104_07:00 - 08:30'] =
+        LaboratorySlotOccupancyModel(
+      id: '${today}_1104_07:00 - 08:30',
+      labCode: '1104',
+      labName: EscomCatalog.laboratories['1104']!,
+      recordDate: today,
+      hourSlot: '07:00 - 08:30',
       isOccupied: true,
-      occupiedByGroup: '2CM4',
-      subjectOrReason: 'Algoritmos y Estructuras de Datos',
       updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
       updatedAt: now,
     );
-    _localLabs['lab_2'] = LaboratoryStatusModel(
-      id: 'lab_2',
-      name: 'Laboratorio 2 - Redes y Telecomunicaciones',
-      isOccupied: false,
-      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
-      updatedAt: now,
-    );
-    _localLabs['lab_3'] = LaboratoryStatusModel(
-      id: 'lab_3',
-      name: 'Laboratorio 3 - Sistemas Distribuidos',
+    _localLabOccupancy['${today}_1105_08:30 - 10:00'] =
+        LaboratorySlotOccupancyModel(
+      id: '${today}_1105_08:30 - 10:00',
+      labCode: '1105',
+      labName: EscomCatalog.laboratories['1105']!,
+      recordDate: today,
+      hourSlot: '08:30 - 10:00',
       isOccupied: true,
-      occupiedByGroup: '4CM2',
-      subjectOrReason: 'Sistemas Operativos',
-      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
-      updatedAt: now,
-    );
-    _localLabs['lab_4'] = LaboratoryStatusModel(
-      id: 'lab_4',
-      name: 'Laboratorio 4 - Ingeniería de Software',
-      isOccupied: false,
-      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
-      updatedAt: now,
-    );
-    _localLabs['lab_5'] = LaboratoryStatusModel(
-      id: 'lab_5',
-      name: 'Laboratorio 5 - Electrónica y Arquitectura',
-      isOccupied: false,
       updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
       updatedAt: now,
     );
@@ -505,7 +492,7 @@ class ApiClientService {
       // Fallback below.
     }
 
-    _localAlert = SystemAlertModel(
+    _localAlert = _localAlert.copyWith(
       internetOutageActive: internetOutageActive,
       outageMessage: outageMessage.trim().isNotEmpty
           ? outageMessage.trim()
@@ -665,9 +652,38 @@ class ApiClientService {
         _localTickets[ticket.id] = ticket;
         _recordMailtrapCreation(ticket, notified);
         return (ticket: ticket, notifiedEmails: notified);
+      } else if (response.statusCode == 409) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(
+          data['message'] as String? ??
+              'Ya existe un reporte activo para este equipo en ese laboratorio.',
+        );
+      }
+    } on Exception catch (e) {
+      if (e.toString().contains('Ya existe un reporte activo')) {
+        rethrow;
       }
     } on Object {
       // Fallback below.
+    }
+
+    // Check active duplicate in local mirror for mal_funcionamiento
+    if (type == TicketType.malFuncionamiento &&
+        laboratory != null &&
+        laboratory.trim().isNotEmpty &&
+        equipmentCode != null &&
+        equipmentCode.trim().isNotEmpty) {
+      final normLab = laboratory.trim().toLowerCase();
+      final normEquip = equipmentCode.trim().toLowerCase();
+      for (final existing in _localTickets.values) {
+        if (!existing.status.isClosed &&
+            (existing.laboratory ?? '').trim().toLowerCase() == normLab &&
+            (existing.equipmentCode ?? '').trim().toLowerCase() == normEquip) {
+          throw Exception(
+            'Ya existe un reporte activo (${existing.folio}) para $equipmentCode en $laboratory.',
+          );
+        }
+      }
     }
 
     // Check idempotency if synced from offline queue
@@ -1121,14 +1137,61 @@ class ApiClientService {
     _localPasswordHashes.remove(userId);
   }
 
-  /// Lists all students (`alumno` and `servicio_social`) for role management by Jefe UDI.
-  Future<List<UserModel>> fetchStudentsAndSocialService() async {
+  /// Checks whether an active (non-closed) report already exists for [laboratory] + [equipmentCode].
+  Future<TicketModel?> checkActiveDuplicateTicket({
+    required String laboratory,
+    required String equipmentCode,
+  }) async {
+    final lab = laboratory.trim();
+    final equip = equipmentCode.trim();
+    if (lab.isEmpty || equip.isEmpty) return null;
+
     try {
+      final uri = Uri.parse('${AppEnv.apiBaseUrl}/tickets/check-duplicate')
+          .replace(queryParameters: <String, String>{
+        'laboratory': lab,
+        'equipmentCode': equip,
+      });
       final response = await _httpClient
-          .get(
-            Uri.parse('${AppEnv.apiBaseUrl}/users/students'),
-            headers: await _authHeaders(),
-          )
+          .get(uri, headers: await _authHeaders())
+          .timeout(const Duration(milliseconds: 1200));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final dupJson = data['duplicateTicket'] as Map<String, dynamic>?;
+        if (dupJson != null) {
+          return TicketModel.fromJson(dupJson);
+        }
+        return null;
+      }
+    } on Object {
+      // Fallback to local mirror below.
+    }
+
+    final normLab = lab.toLowerCase();
+    final normEquip = equip.toLowerCase();
+    for (final existing in _localTickets.values) {
+      if (!existing.status.isClosed &&
+          (existing.laboratory ?? '').trim().toLowerCase() == normLab &&
+          (existing.equipmentCode ?? '').trim().toLowerCase() == normEquip) {
+        return existing;
+      }
+    }
+    return null;
+  }
+
+  /// Lists all students (`alumno` and `servicio_social`) with optional name search.
+  Future<List<UserModel>> fetchStudentsAndSocialService({
+    String? searchQuery,
+  }) async {
+    try {
+      final uri = Uri.parse('${AppEnv.apiBaseUrl}/users/students').replace(
+        queryParameters: (searchQuery != null && searchQuery.trim().isNotEmpty)
+            ? <String, String>{'q': searchQuery.trim()}
+            : null,
+      );
+      final response = await _httpClient
+          .get(uri, headers: await _authHeaders())
           .timeout(const Duration(milliseconds: 1400));
 
       if (response.statusCode == 200) {
@@ -1142,11 +1205,19 @@ class ApiClientService {
       // Fallback below.
     }
 
+    final q = searchQuery?.trim().toLowerCase() ?? '';
     return _localUsers.values
-        .where(
-          (u) =>
-              u.role == UserRole.alumno || u.role == UserRole.servicioSocial,
-        )
+        .where((u) {
+          if (u.role != UserRole.alumno && u.role != UserRole.servicioSocial) {
+            return false;
+          }
+          if (q.isNotEmpty) {
+            return u.fullName.toLowerCase().contains(q) ||
+                u.identifier.toLowerCase().contains(q) ||
+                u.email.toLowerCase().contains(q);
+          }
+          return true;
+        })
         .map(_withActiveCount)
         .toList();
   }
@@ -1226,8 +1297,50 @@ class ApiClientService {
     return updated;
   }
 
-  /// Fetches social service hours registered for a student (or all students).
-  Future<List<SocialServiceHourModel>> fetchSocialServiceHours({
+  /// Selects or changes which single UDI worker is authorized to register social service hours (`jefe_udi` action).
+  Future<SystemAlertModel> setDesignatedHoursWorker({
+    required UserModel worker,
+    required String updatedByUserId,
+  }) async {
+    try {
+      final response = await _httpClient
+          .put(
+            Uri.parse('${AppEnv.apiBaseUrl}/social-service/registrar'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, String>{'workerId': worker.id}),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (data['systemAlert'] != null) {
+          _localAlert = SystemAlertModel.fromJson(
+            data['systemAlert'] as Map<String, dynamic>,
+          );
+          return _localAlert;
+        }
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    _localAlert = _localAlert.copyWith(
+      designatedHoursWorkerId: worker.id,
+      designatedHoursWorkerName: worker.fullName,
+      updatedBy: updatedByUserId,
+      updatedAt: DateTime.now(),
+    );
+    return _localAlert;
+  }
+
+  /// Fetches social service hours and the summary table of all social service students.
+  Future<
+      ({
+        List<SocialServiceHourModel> hours,
+        List<SocialServiceStudentSummaryModel> studentsSummary,
+        String? designatedWorkerId,
+        String? designatedWorkerName,
+      })> fetchSocialServiceHoursBundle({
     String? studentId,
   }) async {
     try {
@@ -1243,28 +1356,91 @@ class ApiClientService {
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        return (data['hours'] as List<dynamic>)
+        final hours = (data['hours'] as List<dynamic>)
             .cast<Map<String, dynamic>>()
             .map(SocialServiceHourModel.fromJson)
             .toList();
+        final summaryRaw =
+            (data['studentsSummary'] as List<dynamic>? ?? const <dynamic>[])
+                .cast<Map<String, dynamic>>();
+        final summary = summaryRaw
+            .map(SocialServiceStudentSummaryModel.fromJson)
+            .toList();
+        return (
+          hours: hours,
+          studentsSummary: summary,
+          designatedWorkerId: data['designatedHoursWorkerId'] as String? ??
+              _localAlert.designatedHoursWorkerId,
+          designatedWorkerName: data['designatedHoursWorkerName'] as String? ??
+              _localAlert.designatedHoursWorkerName,
+        );
       }
     } on Object {
       // Fallback below.
     }
 
-    if (studentId != null && studentId.isNotEmpty) {
-      return _localHours.where((h) => h.studentId == studentId).toList();
-    }
-    return List<SocialServiceHourModel>.unmodifiable(_localHours);
+    final filtered = (studentId != null && studentId.isNotEmpty)
+        ? _localHours.where((h) => h.studentId == studentId).toList()
+        : List<SocialServiceHourModel>.unmodifiable(_localHours);
+
+    final socialUsers = _localUsers.values
+        .where((u) => u.role == UserRole.servicioSocial)
+        .toList();
+    final summary = socialUsers.map((s) {
+      final entries = _localHours.where((h) => h.studentId == s.id).toList();
+      final sum = entries.fold<double>(0.0, (acc, r) => acc + r.hours);
+      final total = double.parse(sum.toStringAsFixed(2));
+      final rem = double.parse(
+        (EscomCatalog.targetSocialServiceHours - total)
+            .clamp(0.0, EscomCatalog.targetSocialServiceHours)
+            .toStringAsFixed(2),
+      );
+      return SocialServiceStudentSummaryModel(
+        studentId: s.id,
+        fullName: s.fullName,
+        identifier: s.identifier,
+        email: s.email,
+        totalHours: total,
+        remainingHours: rem,
+        isCompleted: total >= EscomCatalog.targetSocialServiceHours,
+        recordsCount: entries.length,
+      );
+    }).toList();
+
+    return (
+      hours: filtered,
+      studentsSummary: summary,
+      designatedWorkerId: _localAlert.designatedHoursWorkerId,
+      designatedWorkerName: _localAlert.designatedHoursWorkerName,
+    );
   }
 
-  /// Registers social service hours for a `servicio_social` student (`trabajador_udi` action).
-  Future<SocialServiceHourModel> recordSocialServiceHours({
+  double _localStudentTotalHours(String studentId) {
+    final sum = _localHours
+        .where((h) => h.studentId == studentId)
+        .fold<double>(0.0, (acc, r) => acc + r.hours);
+    return double.parse(sum.toStringAsFixed(2));
+  }
+
+  /// Registers social service hours from [checkIn] and [checkOut] timestamps.
+  /// Dispatches Mailtrap completion emails if the student reaches 480 hours.
+  Future<
+      ({
+        SocialServiceHourModel record,
+        bool hoursCompleted,
+        List<String> completionNotified,
+      })> recordSocialServiceHours({
     required UserModel student,
-    required UserModel worker,
-    required double hours,
-    required String activityDescription,
+    required UserModel recorder,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
   }) async {
+    if (recorder.role != UserRole.jefeUdi &&
+        recorder.id != _localAlert.designatedHoursWorkerId) {
+      // Still allow backend check first in case _localAlert was stale
+    }
+
     try {
       final response = await _httpClient
           .post(
@@ -1272,7 +1448,8 @@ class ApiClientService {
             headers: await _authHeaders(),
             body: jsonEncode(<String, Object?>{
               'studentId': student.id,
-              'hours': hours,
+              'checkIn': checkIn.toUtc().toIso8601String(),
+              'checkOut': checkOut.toUtc().toIso8601String(),
               'activityDescription': activityDescription.trim(),
             }),
           )
@@ -1283,46 +1460,229 @@ class ApiClientService {
         final created = SocialServiceHourModel.fromJson(
           data['hourRecord'] as Map<String, dynamic>,
         );
+        final completed = data['hoursCompleted'] as bool? ?? false;
+        final notified =
+            (data['completionNotified'] as List<dynamic>? ?? const <dynamic>[])
+                .cast<String>();
         _localHours.insert(0, created);
-        return created;
+        if (notified.isNotEmpty) {
+          _recordMailtrapHoursCompleted(student, notified);
+        }
+        return (
+          record: created,
+          hoursCompleted: completed,
+          completionNotified: notified,
+        );
+      } else if (response.statusCode == 403 || response.statusCode == 400) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw Exception(
+          data['message'] as String? ?? 'No autorizado para registrar horas.',
+        );
+      }
+    } on Exception catch (e) {
+      if (e.toString().contains('Solo el Jefe') ||
+          e.toString().contains('posterior')) {
+        rethrow;
       }
     } on Object {
       // Fallback below.
     }
 
+    if (recorder.role != UserRole.jefeUdi &&
+        recorder.id != _localAlert.designatedHoursWorkerId) {
+      throw Exception(
+        'Solo el Jefe de la UDI y el trabajador designado (${_localAlert.designatedHoursWorkerName}) pueden registrar horas.',
+      );
+    }
+
+    final calculated = SocialServiceHourModel.calculateHours(checkIn, checkOut);
+    if (calculated <= 0 || calculated > 24) {
+      throw Exception(
+        'La hora de salida debe ser posterior a la de entrada (máximo 24 hrs).',
+      );
+    }
+
+    final prevTotal = _localStudentTotalHours(student.id);
     final created = SocialServiceHourModel(
       id: 'hrs_${DateTime.now().microsecondsSinceEpoch}',
       studentId: student.id,
       studentName: student.fullName,
       studentBoleta: student.identifier,
-      recordedById: worker.id,
-      recordedByName: worker.fullName,
-      hours: hours,
+      recordedById: recorder.id,
+      recordedByName: recorder.fullName,
+      checkIn: checkIn,
+      checkOut: checkOut,
+      hours: calculated,
       activityDescription: activityDescription.trim(),
-      workDate: DateTime.now(),
+      workDate: checkIn,
     );
     _localHours.insert(0, created);
-    return created;
+    final newTotal = _localStudentTotalHours(student.id);
+
+    var notified = const <String>[];
+    if (prevTotal < EscomCatalog.targetSocialServiceHours &&
+        newTotal >= EscomCatalog.targetSocialServiceHours) {
+      notified = <String>{student.email, AppEnv.jefeUdiEmail}.toList();
+      _recordMailtrapHoursCompleted(student, notified);
+    }
+
+    return (
+      record: created,
+      hoursCompleted: newTotal >= EscomCatalog.targetSocialServiceHours,
+      completionNotified: notified,
+    );
   }
 
-  /// Fetches the occupancy status of all ESCOM laboratories.
-  Future<List<LaboratoryStatusModel>> fetchLaboratoriesStatus() async {
+  /// Edits an existing social service hour record (`checkIn` & `checkOut` recalculated).
+  Future<
+      ({
+        SocialServiceHourModel record,
+        bool hoursCompleted,
+        List<String> completionNotified,
+      })> updateSocialServiceHours({
+    required String recordId,
+    required UserModel actor,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
+  }) async {
+    try {
+      final response = await _httpClient
+          .put(
+            Uri.parse('${AppEnv.apiBaseUrl}/social-service/hours/$recordId'),
+            headers: await _authHeaders(),
+            body: jsonEncode(<String, Object?>{
+              'checkIn': checkIn.toUtc().toIso8601String(),
+              'checkOut': checkOut.toUtc().toIso8601String(),
+              'activityDescription': activityDescription.trim(),
+            }),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final updated = SocialServiceHourModel.fromJson(
+          data['hourRecord'] as Map<String, dynamic>,
+        );
+        final completed = data['hoursCompleted'] as bool? ?? false;
+        final notified =
+            (data['completionNotified'] as List<dynamic>? ?? const <dynamic>[])
+                .cast<String>();
+        final idx = _localHours.indexWhere((h) => h.id == recordId);
+        if (idx >= 0) _localHours[idx] = updated;
+        return (
+          record: updated,
+          hoursCompleted: completed,
+          completionNotified: notified,
+        );
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    if (actor.role != UserRole.jefeUdi &&
+        actor.id != _localAlert.designatedHoursWorkerId) {
+      throw Exception(
+        'Solo el Jefe de la UDI y el trabajador designado pueden editar horas.',
+      );
+    }
+
+    final calculated = SocialServiceHourModel.calculateHours(checkIn, checkOut);
+    if (calculated <= 0 || calculated > 24) {
+      throw Exception('Horario inválido: verifica entrada y salida.');
+    }
+
+    final idx = _localHours.indexWhere((h) => h.id == recordId);
+    if (idx < 0) {
+      throw Exception('Registro de horas no encontrado.');
+    }
+    final old = _localHours[idx];
+    final prevTotal = _localStudentTotalHours(old.studentId);
+    final updated = SocialServiceHourModel(
+      id: old.id,
+      studentId: old.studentId,
+      studentName: old.studentName,
+      studentBoleta: old.studentBoleta,
+      recordedById: actor.id,
+      recordedByName: actor.fullName,
+      checkIn: checkIn,
+      checkOut: checkOut,
+      hours: calculated,
+      activityDescription: activityDescription.trim(),
+      workDate: checkIn,
+    );
+    _localHours[idx] = updated;
+    final newTotal = _localStudentTotalHours(old.studentId);
+
+    var notified = const <String>[];
+    if (prevTotal < EscomCatalog.targetSocialServiceHours &&
+        newTotal >= EscomCatalog.targetSocialServiceHours) {
+      final student = _localUsers[old.studentId];
+      if (student != null) {
+        notified = <String>{student.email, AppEnv.jefeUdiEmail}.toList();
+        _recordMailtrapHoursCompleted(student, notified);
+      }
+    }
+
+    return (
+      record: updated,
+      hoursCompleted: newTotal >= EscomCatalog.targetSocialServiceHours,
+      completionNotified: notified,
+    );
+  }
+
+  /// Deletes a social service hour record (`jefe_udi` or designated worker).
+  Future<void> deleteSocialServiceHours({
+    required String recordId,
+    required UserModel actor,
+  }) async {
+    try {
+      final response = await _httpClient
+          .delete(
+            Uri.parse('${AppEnv.apiBaseUrl}/social-service/hours/$recordId'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        _localHours.removeWhere((h) => h.id == recordId);
+        return;
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    if (actor.role != UserRole.jefeUdi &&
+        actor.id != _localAlert.designatedHoursWorkerId) {
+      throw Exception(
+        'Solo el Jefe de la UDI y el trabajador designado pueden eliminar registros de horas.',
+      );
+    }
+    _localHours.removeWhere((h) => h.id == recordId);
+  }
+
+  /// Fetches dichotomous occupancy (12 labs x 9 ESCOM hour slots) for [recordDate] (`YYYY-MM-DD`).
+  Future<List<LaboratorySlotOccupancyModel>> fetchLaboratoryOccupancyForDate(
+    String recordDate,
+  ) async {
     try {
       final response = await _httpClient
           .get(
-            Uri.parse('${AppEnv.apiBaseUrl}/laboratories'),
+            Uri.parse(
+              '${AppEnv.apiBaseUrl}/laboratories/occupancy?date=$recordDate',
+            ),
             headers: await _authHeaders(),
           )
           .timeout(const Duration(milliseconds: 1400));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final list = (data['laboratories'] as List<dynamic>)
+        final list = (data['slots'] as List<dynamic>)
             .cast<Map<String, dynamic>>()
-            .map(LaboratoryStatusModel.fromJson)
+            .map(LaboratorySlotOccupancyModel.fromJson)
             .toList();
-        for (final l in list) {
-          _localLabs[l.id] = l;
+        for (final s in list) {
+          _localLabOccupancy['${s.recordDate}_${s.labCode}_${s.hourSlot}'] = s;
         }
         return list;
       }
@@ -1330,54 +1690,92 @@ class ApiClientService {
       // Fallback below.
     }
 
-    return _localLabs.values.toList();
+    final now = DateTime.now();
+    final slots = <LaboratorySlotOccupancyModel>[];
+    for (final entry in EscomCatalog.laboratories.entries) {
+      for (final slot in EscomCatalog.escomHourSlots) {
+        final key = '${recordDate}_${entry.key}_$slot';
+        slots.add(
+          _localLabOccupancy[key] ??
+              LaboratorySlotOccupancyModel(
+                id: key,
+                labCode: entry.key,
+                labName: entry.value,
+                recordDate: recordDate,
+                hourSlot: slot,
+                isOccupied: false,
+                updatedAt: now,
+              ),
+        );
+      }
+    }
+    return slots;
   }
 
-  /// Updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
-  Future<LaboratoryStatusModel> updateLaboratoryStatus({
-    required String labId,
+  /// Sets dichotomous occupancy (`isOccupied`: true/false) for a lab & ESCOM hour slot.
+  Future<LaboratorySlotOccupancyModel> setLaboratorySlotOccupancy({
+    required String labCode,
+    required String recordDate,
+    required String hourSlot,
     required bool isOccupied,
     required String updatedByName,
-    String? occupiedByGroup,
-    String? subjectOrReason,
   }) async {
     try {
       final response = await _httpClient
           .put(
-            Uri.parse('${AppEnv.apiBaseUrl}/laboratories/$labId'),
+            Uri.parse('${AppEnv.apiBaseUrl}/laboratories/occupancy'),
             headers: await _authHeaders(),
             body: jsonEncode(<String, Object?>{
+              'labCode': labCode,
+              'date': recordDate,
+              'hourSlot': hourSlot,
               'isOccupied': isOccupied,
-              'occupiedByGroup': occupiedByGroup,
-              'subjectOrReason': subjectOrReason,
             }),
           )
           .timeout(const Duration(milliseconds: 1400));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final updated = LaboratoryStatusModel.fromJson(
-          data['laboratory'] as Map<String, dynamic>,
+        final slot = LaboratorySlotOccupancyModel.fromJson(
+          data['slot'] as Map<String, dynamic>,
         );
-        _localLabs[labId] = updated;
-        return updated;
+        _localLabOccupancy[
+            '${slot.recordDate}_${slot.labCode}_${slot.hourSlot}'] = slot;
+        return slot;
       }
     } on Object {
       // Fallback below.
     }
 
-    final existing = _localLabs[labId];
-    if (existing == null) {
-      throw Exception('Laboratorio no encontrado.');
-    }
-    final updated = existing.copyWith(
+    final labName = EscomCatalog.laboratories[labCode] ?? labCode;
+    final key = '${recordDate}_${labCode}_$hourSlot';
+    final updated = LaboratorySlotOccupancyModel(
+      id: key,
+      labCode: labCode,
+      labName: labName,
+      recordDate: recordDate,
+      hourSlot: hourSlot,
       isOccupied: isOccupied,
-      occupiedByGroup: isOccupied ? occupiedByGroup?.trim() : null,
-      subjectOrReason: isOccupied ? subjectOrReason?.trim() : null,
       updatedByName: updatedByName,
       updatedAt: DateTime.now(),
     );
-    _localLabs[labId] = updated;
+    _localLabOccupancy[key] = updated;
     return updated;
+  }
+
+  void _recordMailtrapHoursCompleted(
+    UserModel student,
+    List<String> recipients,
+  ) {
+    _mailtrapLogs.insert(
+      0,
+      MailtrapDispatchSummary(
+        eventType: 'SOCIAL_SERVICE_COMPLETED',
+        recipients: recipients,
+        subject:
+            '[UDI ESCOM] Servicio Social Concluido (480 hrs) - ${student.fullName}',
+        timestamp: DateTime.now(),
+      ),
+    );
   }
 }

@@ -10,6 +10,7 @@ import 'package:udi_escom_mobile/data/services/local_database_service.dart';
 import 'package:udi_escom_mobile/data/services/local_notification_service.dart';
 import 'package:udi_escom_mobile/data/services/secure_storage_service.dart';
 import 'package:udi_escom_mobile/domain/models/ticket_model.dart';
+import 'package:udi_escom_mobile/domain/models/udi_operations_models.dart';
 import 'package:udi_escom_mobile/domain/models/user_model.dart';
 import 'package:udi_escom_mobile/ui/features/auth/view_models/auth_view_model.dart';
 import 'package:udi_escom_mobile/ui/features/dashboard/view_models/tickets_view_model.dart';
@@ -69,6 +70,59 @@ void main() {
     });
 
     test(
+      'Catálogo oficial ESCOM (12 labs, 37 PCs + Proyector + A/C) y bloqueo de duplicados activos',
+      () async {
+        expect(EscomCatalog.laboratoryLabels.length, equals(12));
+        expect(EscomCatalog.pcsPerLaboratory, equals(37));
+        expect(EscomCatalog.pcCode(37), equals('PC-37'));
+        expect(EscomCatalog.escomHourSlots.length, equals(9));
+
+        await authViewModel.login(
+          emailOrIdentifier: 'aramirez2405@alumno.ipn.mx',
+          password: 'EscomUdi2027!',
+        );
+        final student = authViewModel.currentUser!;
+        await ticketsViewModel.loadDashboardForUser(student);
+
+        // Levantar reporte para Proyector en 2104: Laboratorio de sistemas 1
+        final firstOk = await ticketsViewModel.createReport(
+          creator: student,
+          type: TicketType.malFuncionamiento,
+          title: 'Proyector sin señal HDMI',
+          description: 'El proyector parpadea al conectar laptop.',
+          laboratory: '2104: Laboratorio de sistemas 1',
+          equipmentCode: 'Proyector',
+          problemPhotoBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ',
+        );
+        expect(firstOk, isTrue);
+
+        // Detectar duplicado activo
+        final dup = await ticketsViewModel.checkActiveDuplicate(
+          laboratory: '2104: Laboratorio de sistemas 1',
+          equipmentCode: 'Proyector',
+        );
+        expect(dup, isNotNull);
+        expect(dup!.status.isClosed, isFalse);
+
+        // Intentar levantar otro reporte para el mismo Proyector en 2104 -> Bloqueado
+        final secondOk = await ticketsViewModel.createReport(
+          creator: student,
+          type: TicketType.malFuncionamiento,
+          title: 'Reporte duplicado de proyector',
+          description: 'Sigue sin encender.',
+          laboratory: '2104: Laboratorio de sistemas 1',
+          equipmentCode: 'Proyector',
+          problemPhotoBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ',
+        );
+        expect(secondOk, isFalse);
+        expect(
+          ticketsViewModel.errorMessage,
+          contains('Ya existe un reporte activo'),
+        );
+      },
+    );
+
+    test(
       'Persistencia local sin internet (SQLite) y subida automática al reconectar + Mailtrap',
       () async {
         await authViewModel.login(
@@ -78,23 +132,21 @@ void main() {
         final student = authViewModel.currentUser!;
         await ticketsViewModel.loadDashboardForUser(student);
 
-        // Activar modo sin internet
         await ticketsViewModel.toggleSimulatedOfflineMode(true);
         expect(ticketsViewModel.isOnline, isFalse);
 
-        // Levantar reporte sin internet -> Se guarda en cola local SQLite
         final saved = await ticketsViewModel.createReport(
           creator: student,
           type: TicketType.malFuncionamiento,
-          title: 'Reporte sin red en Lab 3',
-          description: 'No hay energía en nodo 4.',
-          laboratory: 'Laboratorio 3',
-          equipmentCode: 'PC-04',
+          title: 'Falla en A/C de 4012',
+          description: 'El aire acondicionado gotea.',
+          laboratory: '4012: Laboratorio de IA 1',
+          equipmentCode: 'A/C',
+          problemPhotoBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ',
         );
         expect(saved, isTrue);
         expect(ticketsViewModel.pendingOfflineReports.length, equals(1));
 
-        // Reconectar internet -> Se sube automáticamente y vacía la cola offline
         await ticketsViewModel.toggleSimulatedOfflineMode(false);
         expect(ticketsViewModel.isOnline, isTrue);
         expect(ticketsViewModel.pendingOfflineReports, isEmpty);
@@ -102,7 +154,7 @@ void main() {
     );
 
     test(
-      'Botón de Falla General en Internet del Jefe UDI actualiza alerta visible para alumnos',
+      'Falla General en Internet, búsqueda por nombre de alumnos y ocupación dicotómica por Hora ESCOM',
       () async {
         await authViewModel.login(
           emailOrIdentifier: 'jefe.udi@escom.ipn.mx',
@@ -111,20 +163,49 @@ void main() {
         final jefe = authViewModel.currentUser!;
         await ticketsViewModel.loadDashboardForUser(jefe);
 
-        expect(ticketsViewModel.systemAlert.internetOutageActive, isFalse);
-
+        final initialRegistrar =
+            ticketsViewModel.systemAlert.designatedHoursWorkerId;
         await ticketsViewModel.toggleGlobalInternetOutage(
           jefeUser: jefe,
           active: true,
         );
         expect(ticketsViewModel.systemAlert.internetOutageActive, isTrue);
+        expect(
+          ticketsViewModel.systemAlert.designatedHoursWorkerId,
+          equals(initialRegistrar),
+        );
+
+        // Búsqueda de alumnos y servicio social por nombre para el Jefe
+        ticketsViewModel.setStudentNameSearchQuery('Diego');
+        expect(
+          ticketsViewModel.allStudentAndSocialServiceUsers.every(
+            (u) => u.fullName.toLowerCase().contains('diego'),
+          ),
+          isTrue,
+        );
+        expect(ticketsViewModel.filteredSocialServiceStudents, isNotEmpty);
+        ticketsViewModel.setStudentNameSearchQuery('');
+
+        // Tabla diaria dicotómica (12 laboratorios x 9 Horas ESCOM = 108 bloques)
+        expect(ticketsViewModel.labOccupancySlots.length, equals(108));
+        final slotOk = await ticketsViewModel.setLaboratorySlotOccupancy(
+          labCode: '3012',
+          hourSlot: '10:30 - 12:00',
+          isOccupied: true,
+          updatedByName: jefe.fullName,
+        );
+        expect(slotOk, isTrue);
+        expect(
+          ticketsViewModel.isLabSlotOccupied('3012', '10:30 - 12:00'),
+          isTrue,
+        );
       },
     );
 
     test(
-      'Nuevas funciones: Cambio de Alumno a Servicio Social, Horas de Servicio, Laboratorios Ocupados, Solicitud de Ayuda y Eliminación de Perfil',
+      'Horas de Servicio Social: Encargado único designado por Jefe, cálculo Entrada/Salida, Editar, Eliminar y correo al cumplir 480h',
       () async {
-        // 1. Jefe cambia tipo de usuario de Alumno a Servicio Social y viceversa
+        // 1. Jefe verifica y cambia qué trabajador registra las horas
         await authViewModel.login(
           emailOrIdentifier: 'jefe.udi@escom.ipn.mx',
           password: 'EscomUdi2027!',
@@ -132,63 +213,118 @@ void main() {
         final jefe = authViewModel.currentUser!;
         await ticketsViewModel.loadDashboardForUser(jefe);
 
-        final roleChanged = await ticketsViewModel.changeStudentRole(
-          targetUserId: 'usr_alum_1',
-          newRole: UserRole.servicioSocial,
+        final laura = ticketsViewModel.workers.firstWhere(
+          (w) => w.email == 'laura.udi@escom.ipn.mx',
         );
-        expect(roleChanged, isTrue);
-
-        // Regresarlo a Alumno
-        await ticketsViewModel.changeStudentRole(
-          targetUserId: 'usr_alum_1',
-          newRole: UserRole.alumno,
+        final carlos = ticketsViewModel.workers.firstWhere(
+          (w) => w.email == 'carlos.udi@escom.ipn.mx',
         );
 
-        // 2. Trabajador UDI registra horas de alumno de servicio social y laboratorio ocupado
+        // Inicialmente Carlos es el encargado y Laura NO puede gestionar horas
+        expect(ticketsViewModel.canUserManageSocialServiceHours(carlos), isTrue);
+        expect(ticketsViewModel.canUserManageSocialServiceHours(laura), isFalse);
+
+        // Jefe cambia encargado a Laura
+        final changedOk = await ticketsViewModel.setDesignatedHoursWorker(
+          worker: laura,
+          jefeUser: jefe,
+        );
+        expect(changedOk, isTrue);
+        expect(ticketsViewModel.canUserManageSocialServiceHours(laura), isTrue);
+        expect(
+          ticketsViewModel.canUserManageSocialServiceHours(carlos),
+          isFalse,
+        );
+
+        // 2. Laura inicia sesión y registra entrada/salida, edita, elimina y alcanza 480h
         await authViewModel.login(
-          emailOrIdentifier: 'carlos.udi@escom.ipn.mx',
+          emailOrIdentifier: 'laura.udi@escom.ipn.mx',
           password: 'EscomUdi2027!',
         );
-        final worker = authViewModel.currentUser!;
-        await ticketsViewModel.loadDashboardForUser(worker);
+        final activeLaura = authViewModel.currentUser!;
+        await ticketsViewModel.loadDashboardForUser(activeLaura);
 
         final ssStudent = ticketsViewModel.socialServiceStudents.first;
-        final hoursOk = await ticketsViewModel.recordHoursForSocialService(
+        final checkIn = DateTime(2026, 12, 6, 8, 0);
+        final checkOut = DateTime(2026, 12, 6, 12, 30); // 4.5 horas
+
+        final recOk = await ticketsViewModel.recordHoursForSocialService(
           student: ssStudent,
-          worker: worker,
-          hours: 5.0,
-          activityDescription: 'Soporte en Laboratorio 1 y configuración de switches.',
+          recorder: activeLaura,
+          checkIn: checkIn,
+          checkOut: checkOut,
+          activityDescription: 'Mantenimiento en 1104',
         );
-        expect(hoursOk, isTrue);
+        expect(recOk, isTrue);
 
-        final labOk = await ticketsViewModel.updateLaboratoryOccupancy(
-          labId: 'lab_2',
-          isOccupied: true,
-          occupiedByGroup: '3CM4',
-          subjectOrReason: 'Redes de Computadoras',
-          updatedByName: worker.fullName,
+        final studentEntries = ticketsViewModel.hoursForStudent(ssStudent.id);
+        expect(studentEntries, isNotEmpty);
+        final latest = studentEntries.first;
+        expect(latest.hours, closeTo(4.5, 0.01));
+
+        // Editar hora de salida a 14:00 (6.0 horas)
+        final editOk = await ticketsViewModel.updateSocialServiceHourEntry(
+          recordId: latest.id,
+          actor: activeLaura,
+          checkIn: checkIn,
+          checkOut: DateTime(2026, 12, 6, 14, 0),
+          activityDescription: 'Mantenimiento extendido en 1104',
         );
-        expect(labOk, isTrue);
+        expect(editOk, isTrue);
         expect(
-          ticketsViewModel.laboratories
-              .firstWhere((l) => l.id == 'lab_2')
-              .isOccupied,
-          isTrue,
+          ticketsViewModel
+              .hoursForStudent(ssStudent.id)
+              .firstWhere((e) => e.id == latest.id)
+              .hours,
+          closeTo(6.0, 0.01),
         );
 
-        // 3. Alumno de Servicio Social ve sus horas y solicita ayuda a personal UDI
+        // Eliminar ese registro
+        final delOk = await ticketsViewModel.deleteSocialServiceHourEntry(
+          recordId: latest.id,
+          actor: activeLaura,
+        );
+        expect(delOk, isTrue);
+
+        // Registrar jornadas válidas (<= 24h por día) hasta alcanzar 480h y verificar correo a Jefe + Alumno
+        final logsBefore = ticketsViewModel.mailtrapLogs.length;
+        var completeOk = false;
+        for (var day = 1; day <= 20; day++) {
+          completeOk = await ticketsViewModel.recordHoursForSocialService(
+            student: ssStudent,
+            recorder: activeLaura,
+            checkIn: DateTime(2026, 1, day, 7, 0),
+            checkOut: DateTime(2026, 1, day + 1, 7, 0), // 24h exactas
+            activityDescription: 'Jornada acumulada día $day',
+          );
+          expect(completeOk, isTrue);
+          if ((ticketsViewModel.lastFeedbackMessage ?? '')
+              .contains('completó sus 480 hrs')) {
+            break;
+          }
+        }
+        expect(
+          ticketsViewModel.lastFeedbackMessage,
+          contains('completó sus 480 hrs'),
+        );
+        expect(ticketsViewModel.mailtrapLogs.length, greaterThan(logsBefore));
+
+        // 3. Alumno de Servicio Social consulta sus horas y solicita ayuda UDI
         await authViewModel.login(
           emailOrIdentifier: ssStudent.email,
           password: 'EscomUdi2027!',
         );
         final activeSs = authViewModel.currentUser!;
         await ticketsViewModel.loadDashboardForUser(activeSs);
-        expect(ticketsViewModel.totalSocialServiceHours, greaterThanOrEqualTo(5.0));
+        expect(
+          ticketsViewModel.totalSocialServiceHours,
+          greaterThanOrEqualTo(480.0),
+        );
 
         final helpOk = await ticketsViewModel.requestHelpFromUdi(
           ticketId: 'tkt_seed_1',
           requester: activeSs,
-          notes: 'Necesito apoyo de un trabajador UDI para abrir el gabinete.',
+          notes: 'Necesito apoyo para revisar el rack del 1104.',
         );
         expect(helpOk, isTrue);
       },

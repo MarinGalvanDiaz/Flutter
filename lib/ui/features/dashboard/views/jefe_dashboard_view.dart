@@ -4,6 +4,7 @@ import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/internet_outage_banner.dart';
 import '../../../core/widgets/offline_sync_banner.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/ticket_card_widget.dart';
@@ -11,11 +12,11 @@ import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Dashboard for the Jefe de la UDI (`jefe_udi`):
-/// - Global Internet Outage toggle button (broadcasts banner to all ESCOM students)
-/// - "Mandar a los elementos" auto-assignment button (Least Active Workload / Round-Robin)
-/// - Manual worker assignment & social service assignment
-/// - Real-time search, category/status filters, and full ticket CRUD
+/// Dedicated Tickets menu for the Jefe de la UDI (`jefe_udi`):
+/// - Metrics summary (Abiertos, Asignados, Cerrados).
+/// - "Mandar Pendientes a los Elementos" auto-assignment (Least Active Workload).
+/// - Manual worker assignment & Social Service assignment (with name search).
+/// - Real-time search, status/category filters, and ticket closure with photo.
 class JefeDashboardView extends StatelessWidget {
   /// Creates a [JefeDashboardView].
   const JefeDashboardView({
@@ -36,6 +37,7 @@ class JefeDashboardView extends StatelessWidget {
     final workers = ticketsViewModel.workers;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -59,48 +61,54 @@ class JefeDashboardView extends StatelessWidget {
                 style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 12),
-              ...workers.map((worker) {
-                return ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: EscomTheme.escomBlue,
-                    child: Icon(
-                      Icons.engineering_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                  title: Text(
-                    worker.fullName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(worker.email),
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: EscomTheme.escomBlue.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${worker.activeAssignedTickets} activos',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                        color: EscomTheme.escomBlue,
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: workers.map((worker) {
+                    return ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: EscomTheme.escomBlue,
+                        child: Icon(
+                          Icons.engineering_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
                       ),
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    await ticketsViewModel.assignToWorker(
-                      ticketId: ticket.id,
-                      workerId: worker.id,
+                      title: Text(
+                        worker.fullName,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(worker.email),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: EscomTheme.escomBlue.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${worker.activeAssignedTickets} activos',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                            color: EscomTheme.escomBlue,
+                          ),
+                        ),
+                      ),
+                      onTap: () async {
+                        Navigator.of(ctx).pop();
+                        await ticketsViewModel.assignToWorker(
+                          ticketId: ticket.id,
+                          workerId: worker.id,
+                        );
+                      },
                     );
-                  },
-                );
-              }),
+                  }).toList(),
+                ),
+              ),
             ],
           ),
         );
@@ -112,60 +120,112 @@ class JefeDashboardView extends StatelessWidget {
     BuildContext context,
     TicketModel ticket,
   ) async {
-    final students = ticketsViewModel.socialServiceStudents;
+    String localQuery = '';
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'Asignar ${ticket.folio} a Servicio Social',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final q = localQuery.trim().toLowerCase();
+            final students = ticketsViewModel.socialServiceStudents.where((s) {
+              if (q.isEmpty) return true;
+              return s.fullName.toLowerCase().contains(q) ||
+                  s.identifier.toLowerCase().contains(q) ||
+                  s.email.toLowerCase().contains(q);
+            }).toList();
+
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
               ),
-              const SizedBox(height: 12),
-              ...students.map((student) {
-                return ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFF0D9488),
-                    child: Icon(
-                      Icons.school_rounded,
-                      color: Colors.white,
-                      size: 20,
-                    ),
-                  ),
-                  title: Text(
-                    student.fullName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text('Boleta: ${student.identifier}'),
-                  trailing: Text(
-                    '${student.activeAssignedTickets} activos',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    'Asignar ${ticket.folio} a Servicio Social',
                     style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF0D9488),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  onTap: () async {
-                    Navigator.of(ctx).pop();
-                    await ticketsViewModel.assignToSocialService(
-                      ticketId: ticket.id,
-                      socialServiceUserId: student.id,
-                    );
-                  },
-                );
-              }),
-            ],
-          ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Busca por nombre o boleta al alumno de servicio social:',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    onChanged: (val) => setSheetState(() => localQuery = val),
+                    decoration: const InputDecoration(
+                      hintText: 'Buscar alumno de servicio social por nombre...',
+                      prefixIcon: Icon(Icons.person_search_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (students.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Text(
+                        'No se encontraron alumnos de servicio social con ese nombre.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFF64748B)),
+                      ),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: students.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, idx) {
+                          final student = students[idx];
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const CircleAvatar(
+                              backgroundColor: Color(0xFF0D9488),
+                              child: Icon(
+                                Icons.school_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                            title: Text(
+                              student.fullName,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text('Boleta: ${student.identifier}'),
+                            trailing: Text(
+                              '${student.activeAssignedTickets} activos',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0D9488),
+                              ),
+                            ),
+                            onTap: () async {
+                              Navigator.of(ctx).pop();
+                              await ticketsViewModel.assignToSocialService(
+                                ticketId: ticket.id,
+                                socialServiceUserId: student.id,
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
@@ -187,106 +247,8 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
-  Future<void> _showRoleConversionSheet(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) {
-        return ListenableBuilder(
-          listenable: ticketsViewModel,
-          builder: (context, _) {
-            final users = ticketsViewModel.allStudentAndSocialServiceUsers;
-            return Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  const Text(
-                    'Modificar Tipo de Usuario (Alumno ↔ Servicio Social)',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Como Jefe de la UDI puedes habilitar a un Alumno de la ESCOM como Alumno de Servicio Social (o regresarlo a Alumno):',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 12),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 340),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: users.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, idx) {
-                        final u = users[idx];
-                        final isSocialService =
-                            u.role == UserRole.servicioSocial;
-                        final targetRole = isSocialService
-                            ? UserRole.alumno
-                            : UserRole.servicioSocial;
-
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            backgroundColor: isSocialService
-                                ? const Color(0xFF0D9488)
-                                : EscomTheme.escomCyan,
-                            child: Icon(
-                              isSocialService
-                                  ? Icons.school_rounded
-                                  : Icons.person_outline_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
-                          title: Text(
-                            u.fullName,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          subtitle: Text(
-                            'Boleta: ${u.identifier} • Rol actual: ${u.role.displayName}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: FilledButton.tonal(
-                            onPressed: () {
-                              ticketsViewModel.changeStudentRole(
-                                targetUserId: u.id,
-                                newRole: targetRole,
-                              );
-                            },
-                            child: Text(
-                              isSocialService
-                                  ? 'Pasar a Alumno'
-                                  : 'Pasar a S. Social',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final alert = ticketsViewModel.systemAlert;
     final tickets = ticketsViewModel.filteredTickets;
 
     return RefreshIndicator(
@@ -294,7 +256,7 @@ class JefeDashboardView extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
-          // Connectivity & Offline Queue Status
+          InternetOutageBanner(alert: ticketsViewModel.systemAlert),
           OfflineSyncBanner(
             isOnline: ticketsViewModel.isOnline,
             pendingOfflineCount: ticketsViewModel.pendingOfflineReports.length,
@@ -305,117 +267,7 @@ class JefeDashboardView extends StatelessWidget {
                 ticketsViewModel.toggleSimulatedOfflineMode,
           ),
 
-          // 1. Global Internet Outage Control Button for Jefe de la UDI
-          Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: alert.internetOutageActive
-                  ? const Color(0xFFFEF2F2)
-                  : Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: alert.internetOutageActive
-                    ? EscomTheme.outageAlertRed
-                    : const Color(0xFFCBD5E1),
-                width: alert.internetOutageActive ? 2 : 1,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: (alert.internetOutageActive
-                                ? EscomTheme.outageAlertRed
-                                : EscomTheme.escomBlue)
-                            .withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        alert.internetOutageActive
-                            ? Icons.wifi_off_rounded
-                            : Icons.wifi_tethering_rounded,
-                        color: alert.internetOutageActive
-                            ? EscomTheme.outageAlertRed
-                            : EscomTheme.escomBlue,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            alert.internetOutageActive
-                                ? 'FALLA GENERAL EN INTERNET ACTIVA'
-                                : 'Control de Falla General en Internet (ESCOM)',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14.5,
-                              color: alert.internetOutageActive
-                                  ? EscomTheme.outageAlertRed
-                                  : const Color(0xFF1E293B),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'Si lo activas, muestra a todos los alumnos un aviso global para evitar que se llene de reportes de internet.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: alert.internetOutageActive,
-                      activeThumbColor: EscomTheme.outageAlertRed,
-                      onChanged: (value) {
-                        ticketsViewModel.toggleGlobalInternetOutage(
-                          jefeUser: currentUser,
-                          active: value,
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: alert.internetOutageActive
-                          ? EscomTheme.successGreen
-                          : EscomTheme.outageAlertRed,
-                    ),
-                    onPressed: () {
-                      ticketsViewModel.toggleGlobalInternetOutage(
-                        jefeUser: currentUser,
-                        active: !alert.internetOutageActive,
-                      );
-                    },
-                    icon: Icon(
-                      alert.internetOutageActive
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.campaign_rounded,
-                    ),
-                    label: Text(
-                      alert.internetOutageActive
-                          ? 'Desactivar Aviso (Internet Restablecido)'
-                          : 'Reportar Falla General en Internet a Todos los Alumnos',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 2. Metrics Row + Bulk Auto-Assign Button ("Mandar a los elementos")
+          // 1. Metrics Row
           Row(
             children: <Widget>[
               Expanded(
@@ -448,7 +300,7 @@ class JefeDashboardView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Auto-assign all pending tickets button
+          // 2. Bulk Auto-Assign Button ("Mandar a los elementos")
           ElevatedButton.icon(
             onPressed: ticketsViewModel.autoAssignAllPending,
             icon: const Icon(Icons.bolt_rounded),
@@ -456,21 +308,13 @@ class JefeDashboardView extends StatelessWidget {
               'Mandar Pendientes a los Elementos (Auto-Asignar Equitativo)',
             ),
           ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () => _showRoleConversionSheet(context),
-            icon: const Icon(Icons.swap_horiz_rounded),
-            label: const Text(
-              'Modificar Tipo de Usuario (Alumno ↔ Servicio Social)',
-            ),
-          ),
           const SizedBox(height: 16),
 
-          // 3. Search and Filters Bar (RF2)
+          // 3. Search and Filters Bar
           TextField(
             onChanged: ticketsViewModel.setSearchQuery,
             decoration: InputDecoration(
-              hintText: 'Buscar por folio, laboratorio, equipo o boleta...',
+              hintText: 'Buscar por folio, laboratorio, PC/Proyector/A/C o boleta...',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: ticketsViewModel.searchQuery.isNotEmpty
                   ? IconButton(

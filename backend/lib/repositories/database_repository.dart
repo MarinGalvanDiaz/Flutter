@@ -158,7 +158,19 @@ abstract class DatabaseRepository {
   });
 
   /// Lists all students (`alumno` and `servicio_social`) for role management by Jefe UDI.
-  Future<List<UserRecord>> listStudentsAndSocialService();
+  Future<List<UserRecord>> listStudentsAndSocialService({String? searchQuery});
+
+  /// Checks if an active (non-closed) report already exists for the same laboratory and equipment code.
+  Future<TicketRecord?> findActiveDuplicateTicket({
+    required String laboratory,
+    required String equipmentCode,
+  });
+
+  /// Updates which single `trabajador_udi` is authorized by Jefe UDI to register social service hours.
+  Future<SystemAlertRecord> setDesignatedHoursWorker({
+    required UserRecord worker,
+    required String updatedByUserId,
+  });
 
   /// Marks a ticket as requesting help from other UDI personnel (`servicio_social` action).
   Future<TicketRecord?> requestHelpOnTicket({
@@ -167,29 +179,49 @@ abstract class DatabaseRepository {
     required String notes,
   });
 
-  /// Records social service hours for a `servicio_social` student (`trabajador_udi` action).
+  /// Records social service hours from entry & exit timestamps (`checkIn` / `checkOut`).
   Future<SocialServiceHourRecord> recordSocialServiceHours({
     required UserRecord student,
-    required UserRecord worker,
-    required double hours,
-    required String activityDescription,
+    required UserRecord recorder,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
   });
+
+  /// Updates an existing social service hour record (`checkIn` / `checkOut` recalculated).
+  Future<SocialServiceHourRecord?> updateSocialServiceHourRecord({
+    required String recordId,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    required String updatedByName,
+    String activityDescription = '',
+  });
+
+  /// Deletes a social service hour record by ID.
+  Future<SocialServiceHourRecord?> deleteSocialServiceHourRecord(
+    String recordId,
+  );
 
   /// Lists recorded social service hours (filtered by [studentId] if provided).
   Future<List<SocialServiceHourRecord>> listSocialServiceHours({
     String? studentId,
   });
 
-  /// Lists the occupancy status of all ESCOM laboratories.
-  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus();
+  /// Computes total accumulated hours for [studentId].
+  Future<double> getStudentTotalHours(String studentId);
 
-  /// Registers or updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
-  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
-    required String labId,
+  /// Lists dichotomous occupancy across all 12 ESCOM labs and 9 ESCOM hour slots for [recordDate] (`YYYY-MM-DD`).
+  Future<List<LaboratorySlotOccupancyRecord>> listLaboratoryOccupancyForDate(
+    String recordDate,
+  );
+
+  /// Sets dichotomous occupancy (`isOccupied`) for a laboratory on [recordDate] and [hourSlot].
+  Future<LaboratorySlotOccupancyRecord> setLaboratorySlotOccupancy({
+    required String labCode,
+    required String recordDate,
+    required String hourSlot,
     required bool isOccupied,
     required String updatedByName,
-    String? occupiedByGroup,
-    String? subjectOrReason,
   });
 }
 
@@ -314,6 +346,11 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     ''');
 
     await _db.execute('''
+      ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS designated_hours_worker_id VARCHAR(64);
+      ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS designated_hours_worker_name VARCHAR(150);
+    ''');
+
+    await _db.execute('''
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_requested BOOLEAN NOT NULL DEFAULT FALSE;
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_request_notes TEXT;
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS help_requested_by_name VARCHAR(150);
@@ -327,91 +364,46 @@ class PostgresDatabaseRepository implements DatabaseRepository {
           student_boleta VARCHAR(32) NOT NULL,
           recorded_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
           recorded_by_name VARCHAR(150) NOT NULL,
-          hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
-          activity_description TEXT NOT NULL,
+          check_in TIMESTAMPTZ NOT NULL DEFAULT NOW() - INTERVAL '4 hours',
+          check_out TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          hours NUMERIC(6,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+          activity_description TEXT NOT NULL DEFAULT '',
           work_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE social_service_hours ADD COLUMN IF NOT EXISTS check_in TIMESTAMPTZ NOT NULL DEFAULT NOW() - INTERVAL '4 hours';
+      ALTER TABLE social_service_hours ADD COLUMN IF NOT EXISTS check_out TIMESTAMPTZ NOT NULL DEFAULT NOW();
     ''');
 
     await _db.execute('''
-      CREATE TABLE IF NOT EXISTS laboratories_status (
-          id VARCHAR(64) PRIMARY KEY,
-          name VARCHAR(120) UNIQUE NOT NULL,
+      CREATE TABLE IF NOT EXISTS laboratory_hourly_occupancy (
+          id VARCHAR(128) PRIMARY KEY,
+          lab_code VARCHAR(16) NOT NULL,
+          lab_name VARCHAR(120) NOT NULL,
+          record_date VARCHAR(10) NOT NULL,
+          hour_slot VARCHAR(32) NOT NULL,
           is_occupied BOOLEAN NOT NULL DEFAULT FALSE,
-          occupied_by_group VARCHAR(120),
-          subject_or_reason VARCHAR(200),
           updated_by_name VARCHAR(150),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (lab_code, record_date, hour_slot)
       );
     ''');
 
-    final defaultLabs = <Map<String, Object>>[
-      <String, Object>{
-        'id': 'lab_1',
-        'name': 'Laboratorio 1 - Cómputo Básico',
-        'occupied': true,
-        'group': '2CM4',
-        'subject': 'Algoritmos y Estructuras de Datos',
-      },
-      <String, Object>{
-        'id': 'lab_2',
-        'name': 'Laboratorio 2 - Redes y Telecomunicaciones',
-        'occupied': false,
-        'group': '',
-        'subject': '',
-      },
-      <String, Object>{
-        'id': 'lab_3',
-        'name': 'Laboratorio 3 - Sistemas Distribuidos',
-        'occupied': true,
-        'group': '4CM2',
-        'subject': 'Sistemas Operativos',
-      },
-      <String, Object>{
-        'id': 'lab_4',
-        'name': 'Laboratorio 4 - Ingeniería de Software',
-        'occupied': false,
-        'group': '',
-        'subject': '',
-      },
-      <String, Object>{
-        'id': 'lab_5',
-        'name': 'Laboratorio 5 - Electrónica y Arquitectura',
-        'occupied': false,
-        'group': '',
-        'subject': '',
-      },
-      <String, Object>{
-        'id': 'lab_cic',
-        'name': 'Sala CIC / Sala de Impresión UDI',
-        'occupied': false,
-        'group': '',
-        'subject': '',
-      },
-    ];
-
-    for (final lab in defaultLabs) {
-      await _db.query(
-        '''
-        INSERT INTO laboratories_status (id, name, is_occupied, occupied_by_group, subject_or_reason, updated_by_name, updated_at)
-        VALUES (@id, @name, @occupied, @group, @subject, 'Ing. Carlos Méndez (Trabajador UDI)', NOW())
-        ON CONFLICT (id) DO NOTHING
-        ''',
-        substitutionValues: <String, Object?>{
-          'id': lab['id'],
-          'name': lab['name'],
-          'occupied': lab['occupied'],
-          'group': (lab['group'] as String).isEmpty ? null : lab['group'],
-          'subject': (lab['subject'] as String).isEmpty ? null : lab['subject'],
-        },
-      );
-    }
-
     await _db.execute('''
-      INSERT INTO system_alerts (id, internet_outage_active, outage_message)
-      VALUES (1, FALSE, 'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.')
-      ON CONFLICT (id) DO NOTHING;
+      INSERT INTO system_alerts (
+        id, internet_outage_active, outage_message,
+        designated_hours_worker_id, designated_hours_worker_name
+      )
+      VALUES (
+        1,
+        FALSE,
+        'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+        'usr_trab_1',
+        'Ing. Carlos Méndez (Trabajador UDI)'
+      )
+      ON CONFLICT (id) DO UPDATE
+      SET designated_hours_worker_id = COALESCE(system_alerts.designated_hours_worker_id, 'usr_trab_1'),
+          designated_hours_worker_name = COALESCE(system_alerts.designated_hours_worker_name, 'Ing. Carlos Méndez (Trabajador UDI)');
     ''');
 
     final countRes = await _db.query('SELECT COUNT(*) FROM users');
@@ -660,6 +652,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         internetOutageActive: false,
         outageMessage:
             'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla.',
+        designatedHoursWorkerId: 'usr_trab_1',
+        designatedHoursWorkerName: 'Ing. Carlos Méndez (Trabajador UDI)',
         updatedAt: DateTime.now().toUtc(),
       );
     }
@@ -668,9 +662,37 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       internetOutageActive: map['internet_outage_active'] as bool? ?? false,
       outageMessage: map['outage_message'] as String? ?? '',
       updatedBy: map['updated_by'] as String?,
+      designatedHoursWorkerId:
+          map['designated_hours_worker_id'] as String? ?? 'usr_trab_1',
+      designatedHoursWorkerName:
+          map['designated_hours_worker_name'] as String? ??
+              'Ing. Carlos Méndez (Trabajador UDI)',
       updatedAt: (map['updated_at'] as DateTime?)?.toUtc() ??
           DateTime.now().toUtc(),
     );
+  }
+
+  @override
+  Future<SystemAlertRecord> setDesignatedHoursWorker({
+    required UserRecord worker,
+    required String updatedByUserId,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE system_alerts
+      SET designated_hours_worker_id = @workerId,
+          designated_hours_worker_name = @workerName,
+          updated_by = @updatedBy,
+          updated_at = NOW()
+      WHERE id = 1
+      ''',
+      substitutionValues: <String, Object?>{
+        'workerId': worker.id,
+        'workerName': worker.fullName,
+        'updatedBy': updatedByUserId,
+      },
+    );
+    return getSystemAlert();
   }
 
   @override
@@ -1152,19 +1174,60 @@ class PostgresDatabaseRepository implements DatabaseRepository {
   }
 
   @override
-  Future<List<UserRecord>> listStudentsAndSocialService() async {
+  Future<List<UserRecord>> listStudentsAndSocialService({
+    String? searchQuery,
+  }) async {
+    final q = searchQuery?.trim().toLowerCase() ?? '';
     final rows = await _db.mappedResultsQuery(
-      '''
-      SELECT u.*,
-        (SELECT COUNT(*) FROM tickets t
-         WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
-           AND t.status <> 'cerrado') AS active_count
-      FROM users u
-      WHERE u.role IN ('alumno', 'servicio_social') AND u.is_active = TRUE
-      ORDER BY u.role DESC, u.full_name ASC
-      ''',
+      q.isEmpty
+          ? '''
+            SELECT u.*,
+              (SELECT COUNT(*) FROM tickets t
+               WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+                 AND t.status <> 'cerrado') AS active_count
+            FROM users u
+            WHERE u.role IN ('alumno', 'servicio_social') AND u.is_active = TRUE
+            ORDER BY u.role DESC, u.full_name ASC
+            '''
+          : '''
+            SELECT u.*,
+              (SELECT COUNT(*) FROM tickets t
+               WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
+                 AND t.status <> 'cerrado') AS active_count
+            FROM users u
+            WHERE u.role IN ('alumno', 'servicio_social')
+              AND u.is_active = TRUE
+              AND (LOWER(u.full_name) LIKE @q OR LOWER(u.identifier) LIKE @q OR LOWER(u.email) LIKE @q)
+            ORDER BY u.role DESC, u.full_name ASC
+            ''',
+      substitutionValues: q.isEmpty
+          ? const <String, Object?>{}
+          : <String, Object?>{'q': '%$q%'},
     );
     return rows.map(_mapUserRow).toList();
+  }
+
+  @override
+  Future<TicketRecord?> findActiveDuplicateTicket({
+    required String laboratory,
+    required String equipmentCode,
+  }) async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT * FROM tickets
+      WHERE status <> 'cerrado'
+        AND LOWER(TRIM(COALESCE(laboratory, ''))) = LOWER(TRIM(@lab))
+        AND LOWER(TRIM(COALESCE(equipment_code, ''))) = LOWER(TRIM(@equip))
+      ORDER BY created_at DESC
+      LIMIT 1
+      ''',
+      substitutionValues: <String, Object?>{
+        'lab': laboratory,
+        'equip': equipmentCode,
+      },
+    );
+    if (rows.isEmpty) return null;
+    return _mapTicketRow(rows.first);
   }
 
   @override
@@ -1195,22 +1258,27 @@ class PostgresDatabaseRepository implements DatabaseRepository {
   @override
   Future<SocialServiceHourRecord> recordSocialServiceHours({
     required UserRecord student,
-    required UserRecord worker,
-    required double hours,
-    required String activityDescription,
+    required UserRecord recorder,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
   }) async {
+    final hours = SocialServiceHourRecord.calculateHours(checkIn, checkOut);
     final now = DateTime.now().toUtc();
     final id = 'hrs_${now.microsecondsSinceEpoch}';
+    final checkInUtc = checkIn.toUtc();
+    final checkOutUtc = checkOut.toUtc();
+
     await _db.query(
       '''
       INSERT INTO social_service_hours (
         id, student_id, student_name, student_boleta,
-        recorded_by_id, recorded_by_name, hours,
+        recorded_by_id, recorded_by_name, check_in, check_out, hours,
         activity_description, work_date, created_at
       ) VALUES (
         @id, @studentId, @studentName, @studentBoleta,
-        @recordedById, @recordedByName, @hours,
-        @desc, @now, @now
+        @recordedById, @recordedByName, @checkIn, @checkOut, @hours,
+        @desc, @checkIn, @now
       )
       ''',
       substitutionValues: <String, Object?>{
@@ -1218,8 +1286,10 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         'studentId': student.id,
         'studentName': student.fullName,
         'studentBoleta': student.identifier,
-        'recordedById': worker.id,
-        'recordedByName': worker.fullName,
+        'recordedById': recorder.id,
+        'recordedByName': recorder.fullName,
+        'checkIn': checkInUtc,
+        'checkOut': checkOutUtc,
         'hours': hours,
         'desc': activityDescription.trim(),
         'now': now,
@@ -1230,12 +1300,75 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       studentId: student.id,
       studentName: student.fullName,
       studentBoleta: student.identifier,
-      recordedById: worker.id,
-      recordedByName: worker.fullName,
+      recordedById: recorder.id,
+      recordedByName: recorder.fullName,
+      checkIn: checkInUtc,
+      checkOut: checkOutUtc,
       hours: hours,
       activityDescription: activityDescription.trim(),
-      workDate: now,
+      workDate: checkInUtc,
     );
+  }
+
+  @override
+  Future<SocialServiceHourRecord?> updateSocialServiceHourRecord({
+    required String recordId,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    required String updatedByName,
+    String activityDescription = '',
+  }) async {
+    final hours = SocialServiceHourRecord.calculateHours(checkIn, checkOut);
+    final checkInUtc = checkIn.toUtc();
+    final checkOutUtc = checkOut.toUtc();
+
+    final affected = await _db.execute(
+      '''
+      UPDATE social_service_hours
+      SET check_in = @checkIn,
+          check_out = @checkOut,
+          hours = @hours,
+          work_date = @checkIn,
+          recorded_by_name = @updatedBy,
+          activity_description = @desc
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': recordId,
+        'checkIn': checkInUtc,
+        'checkOut': checkOutUtc,
+        'hours': hours,
+        'updatedBy': updatedByName,
+        'desc': activityDescription.trim(),
+      },
+    );
+    if (affected == 0) return null;
+
+    final all = await listSocialServiceHours();
+    for (final item in all) {
+      if (item.id == recordId) return item;
+    }
+    return null;
+  }
+
+  @override
+  Future<SocialServiceHourRecord?> deleteSocialServiceHourRecord(
+    String recordId,
+  ) async {
+    final all = await listSocialServiceHours();
+    SocialServiceHourRecord? target;
+    for (final item in all) {
+      if (item.id == recordId) {
+        target = item;
+        break;
+      }
+    }
+    if (target == null) return null;
+    await _db.execute(
+      'DELETE FROM social_service_hours WHERE id = @id',
+      substitutionValues: <String, Object?>{'id': recordId},
+    );
+    return target;
   }
 
   @override
@@ -1245,8 +1378,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     final hasFilter = studentId != null && studentId.trim().isNotEmpty;
     final rows = await _db.mappedResultsQuery(
       hasFilter
-          ? 'SELECT * FROM social_service_hours WHERE student_id = @studentId ORDER BY work_date DESC'
-          : 'SELECT * FROM social_service_hours ORDER BY work_date DESC',
+          ? 'SELECT * FROM social_service_hours WHERE student_id = @studentId ORDER BY check_in DESC'
+          : 'SELECT * FROM social_service_hours ORDER BY check_in DESC',
       substitutionValues: hasFilter
           ? <String, Object?>{'studentId': studentId}
           : const <String, Object?>{},
@@ -1257,6 +1390,11 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       final parsedHours = rawHours is num
           ? rawHours.toDouble()
           : double.tryParse(rawHours.toString()) ?? 0.0;
+      final workDate = (m['work_date'] as DateTime?)?.toUtc() ??
+          DateTime.now().toUtc();
+      final checkIn = (m['check_in'] as DateTime?)?.toUtc() ?? workDate;
+      final checkOut = (m['check_out'] as DateTime?)?.toUtc() ??
+          checkIn.add(Duration(minutes: (parsedHours * 60).round()));
       return SocialServiceHourRecord(
         id: m['id'] as String,
         studentId: m['student_id'] as String,
@@ -1264,63 +1402,121 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         studentBoleta: m['student_boleta'] as String,
         recordedById: m['recorded_by_id'] as String? ?? '',
         recordedByName: m['recorded_by_name'] as String,
+        checkIn: checkIn,
+        checkOut: checkOut,
         hours: parsedHours,
-        activityDescription: m['activity_description'] as String,
-        workDate: (m['work_date'] as DateTime).toUtc(),
+        activityDescription: m['activity_description'] as String? ?? '',
+        workDate: workDate,
       );
     }).toList();
   }
 
   @override
-  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus() async {
+  Future<double> getStudentTotalHours(String studentId) async {
+    final records = await listSocialServiceHours(studentId: studentId);
+    final sum = records.fold<double>(0.0, (acc, r) => acc + r.hours);
+    return double.parse(sum.toStringAsFixed(2));
+  }
+
+  @override
+  Future<List<LaboratorySlotOccupancyRecord>> listLaboratoryOccupancyForDate(
+    String recordDate,
+  ) async {
     final rows = await _db.mappedResultsQuery(
-      'SELECT * FROM laboratories_status ORDER BY id ASC',
+      'SELECT * FROM laboratory_hourly_occupancy WHERE record_date = @date',
+      substitutionValues: <String, Object?>{'date': recordDate},
     );
-    return rows.map((r) {
-      final m = r['laboratories_status'] ?? r.values.first;
-      return LaboratoryStatusRecord(
+    final existingMap = <String, LaboratorySlotOccupancyRecord>{};
+    for (final r in rows) {
+      final m = r['laboratory_hourly_occupancy'] ?? r.values.first;
+      final labCode = m['lab_code'] as String;
+      final slot = m['hour_slot'] as String;
+      existingMap['${labCode}_$slot'] = LaboratorySlotOccupancyRecord(
         id: m['id'] as String,
-        name: m['name'] as String,
+        labCode: labCode,
+        labName: m['lab_name'] as String,
+        recordDate: m['record_date'] as String,
+        hourSlot: slot,
         isOccupied: m['is_occupied'] as bool? ?? false,
-        occupiedByGroup: m['occupied_by_group'] as String?,
-        subjectOrReason: m['subject_or_reason'] as String?,
         updatedByName: m['updated_by_name'] as String?,
         updatedAt: (m['updated_at'] as DateTime).toUtc(),
       );
-    }).toList();
+    }
+
+    final result = <LaboratorySlotOccupancyRecord>[];
+    final now = DateTime.now().toUtc();
+    for (final entry in EscomCatalog.laboratories.entries) {
+      for (final slot in EscomCatalog.escomHourSlots) {
+        final key = '${entry.key}_$slot';
+        result.add(
+          existingMap[key] ??
+              LaboratorySlotOccupancyRecord(
+                id: '${recordDate}_${entry.key}_$slot',
+                labCode: entry.key,
+                labName: entry.value,
+                recordDate: recordDate,
+                hourSlot: slot,
+                isOccupied: false,
+                updatedAt: now,
+              ),
+        );
+      }
+    }
+    return result;
   }
 
   @override
-  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
-    required String labId,
+  Future<LaboratorySlotOccupancyRecord> setLaboratorySlotOccupancy({
+    required String labCode,
+    required String recordDate,
+    required String hourSlot,
     required bool isOccupied,
     required String updatedByName,
-    String? occupiedByGroup,
-    String? subjectOrReason,
   }) async {
+    final labName = EscomCatalog.laboratories[labCode];
+    if (labName == null) {
+      throw ArgumentError('Código de laboratorio ESCOM inválido: $labCode');
+    }
+    if (!EscomCatalog.escomHourSlots.contains(hourSlot)) {
+      throw ArgumentError('Bloque de Hora ESCOM inválido: $hourSlot');
+    }
+
+    final id = '${recordDate}_${labCode}_$hourSlot';
+    final now = DateTime.now().toUtc();
     await _db.query(
       '''
-      UPDATE laboratories_status
-      SET is_occupied = @occupied,
-          occupied_by_group = @group,
-          subject_or_reason = @subject,
+      INSERT INTO laboratory_hourly_occupancy (
+        id, lab_code, lab_name, record_date, hour_slot, is_occupied, updated_by_name, updated_at
+      ) VALUES (
+        @id, @labCode, @labName, @recordDate, @hourSlot, @isOccupied, @updatedBy, @now
+      )
+      ON CONFLICT (lab_code, record_date, hour_slot) DO UPDATE
+      SET is_occupied = @isOccupied,
           updated_by_name = @updatedBy,
-          updated_at = NOW()
-      WHERE id = @id
+          updated_at = @now
       ''',
       substitutionValues: <String, Object?>{
-        'id': labId,
-        'occupied': isOccupied,
-        'group': isOccupied ? occupiedByGroup?.trim() : null,
-        'subject': isOccupied ? subjectOrReason?.trim() : null,
+        'id': id,
+        'labCode': labCode,
+        'labName': labName,
+        'recordDate': recordDate,
+        'hourSlot': hourSlot,
+        'isOccupied': isOccupied,
         'updatedBy': updatedByName,
+        'now': now,
       },
     );
-    final all = await listLaboratoriesStatus();
-    for (final l in all) {
-      if (l.id == labId) return l;
-    }
-    return null;
+
+    return LaboratorySlotOccupancyRecord(
+      id: id,
+      labCode: labCode,
+      labName: labName,
+      recordDate: recordDate,
+      hourSlot: hourSlot,
+      isOccupied: isOccupied,
+      updatedByName: updatedByName,
+      updatedAt: now,
+    );
   }
 }
 
@@ -1336,13 +1532,15 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   final Map<String, TicketRecord> _ticketsById = <String, TicketRecord>{};
   final List<EmailLogRecord> _emailLogs = <EmailLogRecord>[];
   final List<SocialServiceHourRecord> _hoursLogs = <SocialServiceHourRecord>[];
-  final Map<String, LaboratoryStatusRecord> _labsById =
-      <String, LaboratoryStatusRecord>{};
+  final Map<String, LaboratorySlotOccupancyRecord> _labOccupancyByKey =
+      <String, LaboratorySlotOccupancyRecord>{};
 
   SystemAlertRecord _systemAlert = SystemAlertRecord(
     internetOutageActive: false,
     outageMessage:
         'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+    designatedHoursWorkerId: 'usr_trab_1',
+    designatedHoursWorkerName: 'Ing. Carlos Méndez (Trabajador UDI)',
     updatedAt: DateTime.now().toUtc(),
   );
 
@@ -1423,13 +1621,13 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       _usersById[user.id] = user;
     }
 
-    // Seed sample tickets
+    // Seed sample tickets with official ESCOM laboratory names & equipment codes
     await createTicket(
       type: TicketTypes.malFuncionamiento,
-      title: 'Equipo no enciende fuente de poder en Lab 2',
+      title: 'PC-08 no enciende fuente de poder en 1104',
       description:
-          'La computadora PC-08 del Laboratorio 2 de Redes no da video ni enciende el LED frontal.',
-      laboratory: 'Laboratorio 2 - Edificio de Laboratorios',
+          'La computadora PC-08 del 1104: Laboratorio de Redes no da video ni enciende el LED frontal.',
+      laboratory: '1104: Laboratorio de Redes',
       equipmentCode: 'PC-08',
       creator: seedUsers.last,
     );
@@ -1442,6 +1640,8 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       creator: seedUsers.last,
     );
 
+    final seedCheckIn = DateTime.utc(now.year, now.month, now.day, 14, 0);
+    final seedCheckOut = DateTime.utc(now.year, now.month, now.day, 18, 0);
     _hoursLogs.add(
       SocialServiceHourRecord(
         id: 'hrs_seed_1',
@@ -1450,44 +1650,30 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
         studentBoleta: '2022630101',
         recordedById: 'usr_trab_1',
         recordedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
+        checkIn: seedCheckIn,
+        checkOut: seedCheckOut,
         hours: 4.0,
         activityDescription:
-            'Mantenimiento preventivo y configuración de red en Laboratorio 2.',
-        workDate: now.subtract(const Duration(days: 1)),
+            'Soporte preventivo en 1104: Laboratorio de Redes.',
+        workDate: seedCheckIn,
       ),
     );
 
-    _labsById['lab_1'] = LaboratoryStatusRecord(
-      id: 'lab_1',
-      name: 'Laboratorio 1 - Cómputo Básico',
+    final todayStr =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    await setLaboratorySlotOccupancy(
+      labCode: '1104',
+      recordDate: todayStr,
+      hourSlot: '07:00 - 08:30',
       isOccupied: true,
-      occupiedByGroup: '2CM4',
-      subjectOrReason: 'Algoritmos y Estructuras de Datos',
       updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
-      updatedAt: now,
     );
-    _labsById['lab_2'] = LaboratoryStatusRecord(
-      id: 'lab_2',
-      name: 'Laboratorio 2 - Redes y Telecomunicaciones',
-      isOccupied: false,
-      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
-      updatedAt: now,
-    );
-    _labsById['lab_3'] = LaboratoryStatusRecord(
-      id: 'lab_3',
-      name: 'Laboratorio 3 - Sistemas Distribuidos',
+    await setLaboratorySlotOccupancy(
+      labCode: '1105',
+      recordDate: todayStr,
+      hourSlot: '08:30 - 10:00',
       isOccupied: true,
-      occupiedByGroup: '4CM2',
-      subjectOrReason: 'Sistemas Operativos',
-      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
-      updatedAt: now,
-    );
-    _labsById['lab_4'] = LaboratoryStatusRecord(
-      id: 'lab_4',
-      name: 'Laboratorio 4 - Ingeniería de Software',
-      isOccupied: false,
-      updatedByName: 'Ing. Laura Gómez (Trabajadora UDI)',
-      updatedAt: now,
+      updatedByName: 'Ing. Carlos Méndez (Trabajador UDI)',
     );
   }
 
@@ -1614,6 +1800,24 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       internetOutageActive: internetOutageActive,
       outageMessage: outageMessage,
       updatedBy: updatedByUserId,
+      designatedHoursWorkerId: _systemAlert.designatedHoursWorkerId,
+      designatedHoursWorkerName: _systemAlert.designatedHoursWorkerName,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    return _systemAlert;
+  }
+
+  @override
+  Future<SystemAlertRecord> setDesignatedHoursWorker({
+    required UserRecord worker,
+    required String updatedByUserId,
+  }) async {
+    _systemAlert = SystemAlertRecord(
+      internetOutageActive: _systemAlert.internetOutageActive,
+      outageMessage: _systemAlert.outageMessage,
+      updatedBy: updatedByUserId,
+      designatedHoursWorkerId: worker.id,
+      designatedHoursWorkerName: worker.fullName,
       updatedAt: DateTime.now().toUtc(),
     );
     return _systemAlert;
@@ -1930,16 +2134,45 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   }
 
   @override
-  Future<List<UserRecord>> listStudentsAndSocialService() async {
+  Future<List<UserRecord>> listStudentsAndSocialService({
+    String? searchQuery,
+  }) async {
+    final q = searchQuery?.trim().toLowerCase() ?? '';
     return _usersById.values
-        .where(
-          (u) =>
-              u.isActive &&
-              (u.role == UserRoles.alumno ||
-                  u.role == UserRoles.servicioSocial),
-        )
+        .where((u) {
+          if (!u.isActive) return false;
+          if (u.role != UserRoles.alumno &&
+              u.role != UserRoles.servicioSocial) {
+            return false;
+          }
+          if (q.isNotEmpty) {
+            return u.fullName.toLowerCase().contains(q) ||
+                u.identifier.toLowerCase().contains(q) ||
+                u.email.toLowerCase().contains(q);
+          }
+          return true;
+        })
         .map(_withLiveTicketCount)
         .toList();
+  }
+
+  @override
+  Future<TicketRecord?> findActiveDuplicateTicket({
+    required String laboratory,
+    required String equipmentCode,
+  }) async {
+    final normLab = laboratory.trim().toLowerCase();
+    final normEquip = equipmentCode.trim().toLowerCase();
+    if (normLab.isEmpty || normEquip.isEmpty) return null;
+
+    for (final t in _ticketsById.values) {
+      if (t.status == TicketStatuses.cerrado) continue;
+      if ((t.laboratory ?? '').trim().toLowerCase() == normLab &&
+          (t.equipmentCode ?? '').trim().toLowerCase() == normEquip) {
+        return t;
+      }
+    }
+    return null;
   }
 
   @override
@@ -1966,23 +2199,66 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   @override
   Future<SocialServiceHourRecord> recordSocialServiceHours({
     required UserRecord student,
-    required UserRecord worker,
-    required double hours,
-    required String activityDescription,
+    required UserRecord recorder,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
   }) async {
+    final hours = SocialServiceHourRecord.calculateHours(checkIn, checkOut);
     final record = SocialServiceHourRecord(
       id: 'hrs_${DateTime.now().microsecondsSinceEpoch}',
       studentId: student.id,
       studentName: student.fullName,
       studentBoleta: student.identifier,
-      recordedById: worker.id,
-      recordedByName: worker.fullName,
+      recordedById: recorder.id,
+      recordedByName: recorder.fullName,
+      checkIn: checkIn.toUtc(),
+      checkOut: checkOut.toUtc(),
       hours: hours,
       activityDescription: activityDescription.trim(),
-      workDate: DateTime.now().toUtc(),
+      workDate: checkIn.toUtc(),
     );
     _hoursLogs.insert(0, record);
     return record;
+  }
+
+  @override
+  Future<SocialServiceHourRecord?> updateSocialServiceHourRecord({
+    required String recordId,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    required String updatedByName,
+    String activityDescription = '',
+  }) async {
+    final hours = SocialServiceHourRecord.calculateHours(checkIn, checkOut);
+    final idx = _hoursLogs.indexWhere((h) => h.id == recordId);
+    if (idx < 0) return null;
+
+    final old = _hoursLogs[idx];
+    final updated = SocialServiceHourRecord(
+      id: old.id,
+      studentId: old.studentId,
+      studentName: old.studentName,
+      studentBoleta: old.studentBoleta,
+      recordedById: old.recordedById,
+      recordedByName: updatedByName,
+      checkIn: checkIn.toUtc(),
+      checkOut: checkOut.toUtc(),
+      hours: hours,
+      activityDescription: activityDescription.trim(),
+      workDate: checkIn.toUtc(),
+    );
+    _hoursLogs[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<SocialServiceHourRecord?> deleteSocialServiceHourRecord(
+    String recordId,
+  ) async {
+    final idx = _hoursLogs.indexWhere((h) => h.id == recordId);
+    if (idx < 0) return null;
+    return _hoursLogs.removeAt(idx);
   }
 
   @override
@@ -1996,30 +2272,66 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   }
 
   @override
-  Future<List<LaboratoryStatusRecord>> listLaboratoriesStatus() async {
-    return _labsById.values.toList();
+  Future<double> getStudentTotalHours(String studentId) async {
+    final records = await listSocialServiceHours(studentId: studentId);
+    final sum = records.fold<double>(0.0, (acc, r) => acc + r.hours);
+    return double.parse(sum.toStringAsFixed(2));
   }
 
   @override
-  Future<LaboratoryStatusRecord?> updateLaboratoryStatus({
-    required String labId,
+  Future<List<LaboratorySlotOccupancyRecord>> listLaboratoryOccupancyForDate(
+    String recordDate,
+  ) async {
+    final result = <LaboratorySlotOccupancyRecord>[];
+    final now = DateTime.now().toUtc();
+    for (final entry in EscomCatalog.laboratories.entries) {
+      for (final slot in EscomCatalog.escomHourSlots) {
+        final key = '${recordDate}_${entry.key}_$slot';
+        result.add(
+          _labOccupancyByKey[key] ??
+              LaboratorySlotOccupancyRecord(
+                id: key,
+                labCode: entry.key,
+                labName: entry.value,
+                recordDate: recordDate,
+                hourSlot: slot,
+                isOccupied: false,
+                updatedAt: now,
+              ),
+        );
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<LaboratorySlotOccupancyRecord> setLaboratorySlotOccupancy({
+    required String labCode,
+    required String recordDate,
+    required String hourSlot,
     required bool isOccupied,
     required String updatedByName,
-    String? occupiedByGroup,
-    String? subjectOrReason,
   }) async {
-    final existing = _labsById[labId];
-    if (existing == null) return null;
-    final updated = LaboratoryStatusRecord(
-      id: existing.id,
-      name: existing.name,
+    final labName = EscomCatalog.laboratories[labCode];
+    if (labName == null) {
+      throw ArgumentError('Código de laboratorio ESCOM inválido: $labCode');
+    }
+    if (!EscomCatalog.escomHourSlots.contains(hourSlot)) {
+      throw ArgumentError('Bloque de Hora ESCOM inválido: $hourSlot');
+    }
+
+    final key = '${recordDate}_${labCode}_$hourSlot';
+    final record = LaboratorySlotOccupancyRecord(
+      id: key,
+      labCode: labCode,
+      labName: labName,
+      recordDate: recordDate,
+      hourSlot: hourSlot,
       isOccupied: isOccupied,
-      occupiedByGroup: isOccupied ? occupiedByGroup?.trim() : null,
-      subjectOrReason: isOccupied ? subjectOrReason?.trim() : null,
       updatedByName: updatedByName,
       updatedAt: DateTime.now().toUtc(),
     );
-    _labsById[labId] = updated;
-    return updated;
+    _labOccupancyByKey[key] = record;
+    return record;
   }
 }

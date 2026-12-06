@@ -22,6 +22,7 @@ dependencies:
   sqflite: ^2.3.2
 
   material_ui: any
+  webview_flutter: ^4.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

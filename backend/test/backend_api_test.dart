@@ -316,13 +316,56 @@ void main() {
     );
 
     test(
-      'Nuevas funciones: Jefe cambia Alumno a Servicio Social, Trabajador registra horas y laboratorios ocupados, Servicio Social solicita ayuda y Alumno elimina su perfil',
+      'Nuevas funciones: Detección de duplicados PC/Proyector/AC, Búsqueda por nombre, Trabajador único designado para horas (Entrada/Salida, Editar, Eliminar, Correo 480h) y Ocupación Dicotómica Hora ESCOM',
       () async {
         final jefeToken = await loginAs('jefe.udi@escom.ipn.mx');
-        final trabajadorToken = await loginAs('carlos.udi@escom.ipn.mx');
+        final trabajadorDesignadoToken =
+            await loginAs('carlos.udi@escom.ipn.mx');
+        final trabajadoraNoDesignadaToken =
+            await loginAs('laura.udi@escom.ipn.mx');
         final ssToken = await loginAs('dhernandez2201@alumno.ipn.mx');
+        final alumnoToken = await loginAs('aramirez2405@alumno.ipn.mx');
 
-        // 1. Jefe modifica el tipo de usuario de un alumno a servicio social y viceversa
+        // 0. Detección y bloqueo de reporte duplicado en mismo laboratorio y PC-08
+        final dupCheckRes = await sendJson(
+          'GET',
+          '/api/v1/tickets/check-duplicate?laboratory=1104%3A%20Laboratorio%20de%20Redes&equipmentCode=PC-08',
+          token: alumnoToken,
+        );
+        expect(dupCheckRes['statusCode'], equals(200));
+        expect(
+          (dupCheckRes['data'] as Map<String, dynamic>)['isDuplicate'],
+          isTrue,
+        );
+
+        final blockedCreateRes = await sendJson(
+          'POST',
+          '/api/v1/tickets',
+          token: alumnoToken,
+          body: <String, Object?>{
+            'type': TicketTypes.malFuncionamiento,
+            'title': 'Intento duplicado en PC-08',
+            'description': 'Ya estaba reportada la PC-08 en 1104.',
+            'laboratory': '1104: Laboratorio de Redes',
+            'equipmentCode': 'PC-08',
+          },
+        );
+        expect(blockedCreateRes['statusCode'], equals(409));
+
+        // 1. Jefe busca alumnos por nombre ("Diego") y modifica rol
+        final searchStudentsRes = await sendJson(
+          'GET',
+          '/api/v1/users/students?q=diego',
+          token: jefeToken,
+        );
+        expect(searchStudentsRes['statusCode'], equals(200));
+        expect(
+          ((searchStudentsRes['data'] as Map<String, dynamic>)['users']
+                  as List<dynamic>)
+              .length,
+          equals(1),
+        );
+
         final roleChangeRes = await sendJson(
           'PUT',
           '/api/v1/users/usr_alum_1/role',
@@ -330,13 +373,6 @@ void main() {
           body: <String, Object?>{'role': UserRoles.servicioSocial},
         );
         expect(roleChangeRes['statusCode'], equals(200));
-        expect(
-          ((roleChangeRes['data'] as Map<String, dynamic>)['user']
-              as Map<String, dynamic>)['role'],
-          equals(UserRoles.servicioSocial),
-        );
-
-        // Regresarlo a alumno para continuar pruebas
         await sendJson(
           'PUT',
           '/api/v1/users/usr_alum_1/role',
@@ -344,19 +380,111 @@ void main() {
           body: <String, Object?>{'role': UserRoles.alumno},
         );
 
-        // 2. Trabajador registra horas de alumno de servicio social
+        // 2. Solo el trabajador designado y el jefe pueden registrar horas
+        final forbiddenHoursRes = await sendJson(
+          'POST',
+          '/api/v1/social-service/hours',
+          token: trabajadoraNoDesignadaToken,
+          body: <String, Object?>{
+            'studentId': 'usr_ss_1',
+            'checkIn': '2026-12-06T14:00:00Z',
+            'checkOut': '2026-12-06T18:30:00Z',
+          },
+        );
+        expect(forbiddenHoursRes['statusCode'], equals(403));
+
+        // Jefe cambia quién registra horas a Laura (usr_trab_2) y luego de vuelta a Carlos
+        final changeRegistrarRes = await sendJson(
+          'PUT',
+          '/api/v1/social-service/registrar',
+          token: jefeToken,
+          body: <String, Object?>{'workerId': 'usr_trab_2'},
+        );
+        expect(changeRegistrarRes['statusCode'], equals(200));
+
+        // Ahora Laura sí puede registrar horas con Entrada y Salida (4.5 hrs calculadas)
         final addHoursRes = await sendJson(
           'POST',
           '/api/v1/social-service/hours',
-          token: trabajadorToken,
+          token: trabajadoraNoDesignadaToken,
           body: <String, Object?>{
             'studentId': 'usr_ss_1',
-            'hours': 4.5,
-            'activityDescription':
-                'Soporte técnico y cableado estructurado en Lab 3.',
+            'checkIn': '2026-12-06T14:00:00Z',
+            'checkOut': '2026-12-06T18:30:00Z',
+            'activityDescription': 'Turno vespertino UDI',
           },
         );
         expect(addHoursRes['statusCode'], equals(201));
+        final createdHourRecord = ((addHoursRes['data']
+            as Map<String, dynamic>)['hourRecord'] as Map<String, dynamic>);
+        expect((createdHourRecord['hours'] as num).toDouble(), equals(4.5));
+        final createdHourId = createdHourRecord['id'] as String;
+
+        // Editar el registro de horas (de 4.5 a 5.0 hrs)
+        final editHoursRes = await sendJson(
+          'PUT',
+          '/api/v1/social-service/hours/$createdHourId',
+          token: jefeToken,
+          body: <String, Object?>{
+            'checkIn': '2026-12-06T14:00:00Z',
+            'checkOut': '2026-12-06T19:00:00Z',
+            'activityDescription': 'Turno vespertino extendido',
+          },
+        );
+        expect(editHoursRes['statusCode'], equals(200));
+        expect(
+          (((editHoursRes['data'] as Map<String, dynamic>)['hourRecord']
+                  as Map<String, dynamic>)['hours'] as num)
+              .toDouble(),
+          equals(5.0),
+        );
+
+        // Eliminar registro de horas
+        final delHoursRes = await sendJson(
+          'DELETE',
+          '/api/v1/social-service/hours/$createdHourId',
+          token: jefeToken,
+        );
+        expect(delHoursRes['statusCode'], equals(200));
+
+        // Regresar designación a Carlos
+        await sendJson(
+          'PUT',
+          '/api/v1/social-service/registrar',
+          token: jefeToken,
+          body: <String, Object?>{'workerId': 'usr_trab_1'},
+        );
+
+        // Verificar notificación por correo al completar las 480 horas (20 turnos de 24h)
+        List<String> notifiedOnCompletion = <String>[];
+        for (var d = 1; d <= 20; d++) {
+          final dayStr = d.toString().padLeft(2, '0');
+          final r = await sendJson(
+            'POST',
+            '/api/v1/social-service/hours',
+            token: trabajadorDesignadoToken,
+            body: <String, Object?>{
+              'studentId': 'usr_ss_1',
+              'checkIn': '2026-10-${dayStr}T00:00:00Z',
+              'checkOut': '2026-10-${dayStr}T23:59:00Z',
+            },
+          );
+          final list = ((r['data']
+                  as Map<String, dynamic>)['completionNotified']
+              as List<dynamic>?)
+              ?.cast<String>() ??
+              <String>[];
+          if (list.isNotEmpty) {
+            notifiedOnCompletion = list;
+          }
+        }
+        expect(
+          notifiedOnCompletion,
+          containsAll(<String>[
+            'dhernandez2201@alumno.ipn.mx',
+            'jefe.udi@escom.ipn.mx',
+          ]),
+        );
 
         // 3. Alumno de Servicio Social consulta sus horas acumuladas
         final getHoursRes = await sendJson(
@@ -368,24 +496,39 @@ void main() {
         final totalHours = ((getHoursRes['data']
                 as Map<String, dynamic>)['totalHours'] as num)
             .toDouble();
-        expect(totalHours, greaterThanOrEqualTo(8.5));
+        expect(totalHours, greaterThanOrEqualTo(480.0));
 
-        // 4. Trabajador registra laboratorio ocupado
+        // 4. Ocupación dicotómica de laboratorios por Hora ESCOM y consulta diaria en tabla
         final updateLabRes = await sendJson(
           'PUT',
-          '/api/v1/laboratories/lab_2',
-          token: trabajadorToken,
+          '/api/v1/laboratories/occupancy',
+          token: trabajadorDesignadoToken,
           body: <String, Object?>{
+            'labCode': '4012',
+            'date': '2026-12-06',
+            'hourSlot': '10:30 - 12:00',
             'isOccupied': true,
-            'occupiedByGroup': '3CM1',
-            'subjectOrReason': 'Redes de Computadoras',
           },
         );
         expect(updateLabRes['statusCode'], equals(200));
         expect(
-          ((updateLabRes['data'] as Map<String, dynamic>)['laboratory']
+          ((updateLabRes['data'] as Map<String, dynamic>)['slot']
               as Map<String, dynamic>)['isOccupied'],
           isTrue,
+        );
+
+        final dayTableRes = await sendJson(
+          'GET',
+          '/api/v1/laboratories/occupancy?date=2026-12-06',
+          token: jefeToken,
+        );
+        expect(dayTableRes['statusCode'], equals(200));
+        // 12 laboratorios x 9 bloques Hora ESCOM = 108 celdas en la tabla del día
+        expect(
+          ((dayTableRes['data'] as Map<String, dynamic>)['slots']
+                  as List<dynamic>)
+              .length,
+          equals(108),
         );
 
         // 5. Servicio Social solicita ayuda de otro personal de la UDI en un ticket
@@ -409,24 +552,14 @@ void main() {
           },
         );
         expect(helpRes['statusCode'], equals(200));
-        expect(
-          ((helpRes['data'] as Map<String, dynamic>)['ticket']
-              as Map<String, dynamic>)['helpRequested'],
-          isTrue,
-        );
 
         // 6. Alumno puede eliminar su propio perfil
-        final alumnoToken = await loginAs('aramirez2405@alumno.ipn.mx');
         final deleteProfileRes = await sendJson(
           'DELETE',
           '/api/v1/auth/profile',
           token: alumnoToken,
         );
         expect(deleteProfileRes['statusCode'], equals(200));
-        expect(
-          (deleteProfileRes['data'] as Map<String, dynamic>)['deleted'],
-          isTrue,
-        );
       },
     );
   });

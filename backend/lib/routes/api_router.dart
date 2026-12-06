@@ -49,6 +49,7 @@ class ApiRouter {
       ..post('/api/v1/tickets', _handleCreateTicket)
       ..post('/api/v1/tickets/sync', _handleBatchSyncOfflineTickets)
       ..post('/api/v1/tickets/auto-assign-all', _handleAutoAssignAll)
+      ..get('/api/v1/tickets/check-duplicate', _handleCheckDuplicateTicket)
       ..get('/api/v1/tickets/<id>', _handleGetTicketById)
       ..put('/api/v1/tickets/<id>', _handleUpdateTicket)
       ..delete('/api/v1/tickets/<id>', _handleDeleteTicket)
@@ -60,10 +61,20 @@ class ApiRouter {
       )
       ..post('/api/v1/tickets/<id>/request-help', _handleRequestHelpOnTicket)
       ..post('/api/v1/tickets/<id>/close', _handleCloseTicket)
+      ..get('/api/v1/social-service/registrar', _handleGetHoursRegistrar)
+      ..put('/api/v1/social-service/registrar', _handleSetHoursRegistrar)
       ..get('/api/v1/social-service/hours', _handleListSocialServiceHours)
       ..post('/api/v1/social-service/hours', _handleRecordSocialServiceHours)
-      ..get('/api/v1/laboratories', _handleListLaboratories)
-      ..put('/api/v1/laboratories/<id>', _handleUpdateLaboratoryStatus)
+      ..put(
+        '/api/v1/social-service/hours/<id>',
+        _handleUpdateSocialServiceHours,
+      )
+      ..delete(
+        '/api/v1/social-service/hours/<id>',
+        _handleDeleteSocialServiceHours,
+      )
+      ..get('/api/v1/laboratories/occupancy', _handleGetLaboratoryOccupancy)
+      ..put('/api/v1/laboratories/occupancy', _handleSetLaboratoryOccupancy)
       ..get('/api/v1/emails/logs', _handleListEmailLogs);
 
     return const Pipeline()
@@ -377,8 +388,18 @@ class ApiRouter {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
-    final students =
-        await repository.listUsersByRole(UserRoles.servicioSocial);
+    final q = request.url.queryParameters['q']?.trim().toLowerCase() ?? '';
+    var students = await repository.listUsersByRole(UserRoles.servicioSocial);
+    if (q.isNotEmpty) {
+      students = students
+          .where(
+            (s) =>
+                s.fullName.toLowerCase().contains(q) ||
+                s.identifier.toLowerCase().contains(q) ||
+                s.email.toLowerCase().contains(q),
+          )
+          .toList();
+    }
     return _jsonResponse(200, <String, Object?>{
       'socialServiceStudents': students.map((s) => s.toSafeJson()).toList(),
     });
@@ -461,6 +482,24 @@ class ApiRouter {
       laboratory = (body['laboratory'] as String?)?.trim();
       equipmentCode = (body['equipmentCode'] as String?)?.trim();
       problemPhotoBase64 = body['problemPhotoBase64'] as String?;
+
+      if (laboratory != null &&
+          laboratory.isNotEmpty &&
+          equipmentCode != null &&
+          equipmentCode.isNotEmpty) {
+        final duplicate = await repository.findActiveDuplicateTicket(
+          laboratory: laboratory,
+          equipmentCode: equipmentCode,
+        );
+        if (duplicate != null) {
+          return _jsonResponse(409, <String, Object?>{
+            'error': 'Reporte duplicado detectado',
+            'message':
+                'Ya existe un reporte activo (${duplicate.folio}) para $equipmentCode en $laboratory.',
+            'duplicateTicket': duplicate.toJson(),
+          });
+        }
+      }
     }
 
     final clientTempId = body['clientTempId'] as String?;
@@ -813,11 +852,37 @@ class ApiRouter {
     });
   }
 
+  Future<Response> _handleCheckDuplicateTicket(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final lab = (request.url.queryParameters['laboratory'] ?? '').trim();
+    final equip = (request.url.queryParameters['equipmentCode'] ?? '').trim();
+    if (lab.isEmpty || equip.isEmpty) {
+      return _jsonResponse(200, <String, Object?>{
+        'isDuplicate': false,
+        'duplicateTicket': null,
+      });
+    }
+
+    final duplicate = await repository.findActiveDuplicateTicket(
+      laboratory: lab,
+      equipmentCode: equip,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'isDuplicate': duplicate != null,
+      'duplicateTicket': duplicate?.toJson(),
+    });
+  }
+
   Future<Response> _handleListStudentsAndSocialService(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
-    final users = await repository.listStudentsAndSocialService();
+    final q = request.url.queryParameters['q'];
+    final users =
+        await repository.listStudentsAndSocialService(searchQuery: q);
     return _jsonResponse(200, <String, Object?>{
       'users': users.map((u) => u.toSafeJson()).toList(),
     });
@@ -894,24 +959,126 @@ class ApiRouter {
     });
   }
 
+  Future<bool> _isAuthorizedHoursRegistrar(JwtClaims claims) async {
+    if (claims.role == UserRoles.jefeUdi) return true;
+    if (claims.role != UserRoles.trabajadorUdi) return false;
+    final alert = await repository.getSystemAlert();
+    return alert.designatedHoursWorkerId == claims.userId;
+  }
+
+  Future<Response> _handleGetHoursRegistrar(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final alert = await repository.getSystemAlert();
+    return _jsonResponse(200, <String, Object?>{
+      'designatedHoursWorkerId': alert.designatedHoursWorkerId,
+      'designatedHoursWorkerName': alert.designatedHoursWorkerName,
+      'canCurrentUserRegister': await _isAuthorizedHoursRegistrar(claims),
+    });
+  }
+
+  Future<Response> _handleSetHoursRegistrar(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede seleccionar o cambiar qué trabajador registra horas.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final workerId = (body['workerId'] as String? ?? '').trim();
+    final worker = await repository.findUserById(workerId);
+    if (worker == null || worker.role != UserRoles.trabajadorUdi) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Trabajador inválido',
+        'message': 'Selecciona un trabajador activo de la UDI.',
+      });
+    }
+
+    final updatedAlert = await repository.setDesignatedHoursWorker(
+      worker: worker,
+      updatedByUserId: claims.userId,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'systemAlert': updatedAlert.toJson(),
+      'designatedHoursWorkerId': updatedAlert.designatedHoursWorkerId,
+      'designatedHoursWorkerName': updatedAlert.designatedHoursWorkerName,
+    });
+  }
+
   Future<Response> _handleListSocialServiceHours(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
-    final queryStudentId = request.url.queryParameters['studentId'];
-    final effectiveStudentId = claims.role == UserRoles.servicioSocial
-        ? claims.userId
-        : queryStudentId;
+    final alert = await repository.getSystemAlert();
+    final canManageAll = await _isAuthorizedHoursRegistrar(claims);
 
-    final records = await repository.listSocialServiceHours(
-      studentId: effectiveStudentId,
-    );
+    if (claims.role == UserRoles.servicioSocial) {
+      final records = await repository.listSocialServiceHours(
+        studentId: claims.userId,
+      );
+      final totalHours =
+          records.fold<double>(0.0, (sum, item) => sum + item.hours);
+      return _jsonResponse(200, <String, Object?>{
+        'totalHours': double.parse(totalHours.toStringAsFixed(2)),
+        'targetHours': EscomCatalog.targetSocialServiceHours,
+        'designatedHoursWorkerId': alert.designatedHoursWorkerId,
+        'designatedHoursWorkerName': alert.designatedHoursWorkerName,
+        'hours': records.map((r) => r.toJson()).toList(),
+      });
+    }
+
+    if (!canManageAll) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI y el trabajador designado (${alert.designatedHoursWorkerName ?? "N/D"}) pueden consultar y registrar las horas de todos los servicios.',
+      );
+    }
+
+    final queryStudentId = request.url.queryParameters['studentId'];
+    final allRecords = await repository.listSocialServiceHours();
+    final filteredRecords =
+        (queryStudentId != null && queryStudentId.trim().isNotEmpty)
+            ? allRecords.where((r) => r.studentId == queryStudentId).toList()
+            : allRecords;
+
+    final socialStudents =
+        await repository.listUsersByRole(UserRoles.servicioSocial);
+    final studentsSummary = socialStudents.map((s) {
+      final studentEntries =
+          allRecords.where((r) => r.studentId == s.id).toList();
+      final sum = studentEntries.fold<double>(0.0, (acc, r) => acc + r.hours);
+      final total = double.parse(sum.toStringAsFixed(2));
+      final remaining = double.parse(
+        (EscomCatalog.targetSocialServiceHours - total)
+            .clamp(0.0, EscomCatalog.targetSocialServiceHours)
+            .toStringAsFixed(2),
+      );
+      return <String, Object?>{
+        'studentId': s.id,
+        'fullName': s.fullName,
+        'identifier': s.identifier,
+        'email': s.email,
+        'totalHours': total,
+        'remainingHours': remaining,
+        'isCompleted': total >= EscomCatalog.targetSocialServiceHours,
+        'recordsCount': studentEntries.length,
+      };
+    }).toList();
+
     final totalHours =
-        records.fold<double>(0.0, (sum, item) => sum + item.hours);
+        filteredRecords.fold<double>(0.0, (sum, item) => sum + item.hours);
 
     return _jsonResponse(200, <String, Object?>{
-      'totalHours': totalHours,
-      'hours': records.map((r) => r.toJson()).toList(),
+      'totalHours': double.parse(totalHours.toStringAsFixed(2)),
+      'targetHours': EscomCatalog.targetSocialServiceHours,
+      'designatedHoursWorkerId': alert.designatedHoursWorkerId,
+      'designatedHoursWorkerName': alert.designatedHoursWorkerName,
+      'studentsSummary': studentsSummary,
+      'hours': filteredRecords.map((r) => r.toJson()).toList(),
     });
   }
 
@@ -919,30 +1086,38 @@ class ApiRouter {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
-    if (claims.role != UserRoles.trabajadorUdi &&
-        claims.role != UserRoles.jefeUdi) {
+    if (!await _isAuthorizedHoursRegistrar(claims)) {
+      final alert = await repository.getSystemAlert();
       return _forbiddenResponse(
-        'Solo los trabajadores de la UDI (o el Jefe) pueden registrar horas de alumnos de servicio social.',
+        'Solo el Jefe de la UDI y el trabajador designado (${alert.designatedHoursWorkerName ?? "N/D"}) pueden registrar horas de servicio social.',
       );
     }
 
-    final worker = await repository.findUserById(claims.userId);
-    if (worker == null) return _unauthorizedResponse();
+    final recorder = await repository.findUserById(claims.userId);
+    if (recorder == null) return _unauthorizedResponse();
 
     final body = await _readJsonBody(request);
     final studentId = (body['studentId'] as String? ?? '').trim();
-    final hoursRaw = body['hours'];
-    final hours = hoursRaw is num
-        ? hoursRaw.toDouble()
-        : double.tryParse(hoursRaw?.toString() ?? '') ?? 0.0;
+    final checkInRaw = body['checkIn'] as String?;
+    final checkOutRaw = body['checkOut'] as String?;
     final activityDescription =
         (body['activityDescription'] as String? ?? '').trim();
 
-    if (studentId.isEmpty || hours <= 0 || activityDescription.isEmpty) {
+    if (studentId.isEmpty || checkInRaw == null || checkOutRaw == null) {
       return _jsonResponse(400, <String, Object?>{
         'error': 'Datos incompletos',
         'message':
-            'Selecciona al alumno de servicio social, ingresa horas válidas (> 0) y la actividad realizada.',
+            'Selecciona al alumno e ingresa la fecha y hora de entrada y de salida.',
+      });
+    }
+
+    final checkIn = DateTime.tryParse(checkInRaw);
+    final checkOut = DateTime.tryParse(checkOutRaw);
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Horario inválido',
+        'message':
+            'La fecha y hora de salida debe ser posterior a la de entrada.',
       });
     }
 
@@ -953,63 +1128,207 @@ class ApiRouter {
       });
     }
 
+    final previousTotal = await repository.getStudentTotalHours(student.id);
     final created = await repository.recordSocialServiceHours(
       student: student,
-      worker: worker,
-      hours: hours,
+      recorder: recorder,
+      checkIn: checkIn,
+      checkOut: checkOut,
       activityDescription: activityDescription,
     );
+    final newTotal = await repository.getStudentTotalHours(student.id);
+
+    var completionNotified = const <String>[];
+    if (previousTotal < EscomCatalog.targetSocialServiceHours &&
+        newTotal >= EscomCatalog.targetSocialServiceHours) {
+      final jefeEmail =
+          await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+      completionNotified =
+          await mailtrapService.sendSocialServiceHoursCompletedEmails(
+        student: student,
+        totalHours: newTotal,
+        jefeEmailOverride: jefeEmail,
+      );
+    }
 
     return _jsonResponse(201, <String, Object?>{
       'hourRecord': created.toJson(),
+      'studentTotalHours': newTotal,
+      'hoursCompleted': newTotal >= EscomCatalog.targetSocialServiceHours,
+      'completionNotified': completionNotified,
     });
   }
 
-  Future<Response> _handleListLaboratories(Request request) async {
-    final claims = _authenticate(request);
-    if (claims == null) return _unauthorizedResponse();
-
-    final labs = await repository.listLaboratoriesStatus();
-    return _jsonResponse(200, <String, Object?>{
-      'laboratories': labs.map((l) => l.toJson()).toList(),
-    });
-  }
-
-  Future<Response> _handleUpdateLaboratoryStatus(
+  Future<Response> _handleUpdateSocialServiceHours(
     Request request,
     String id,
   ) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
-    if (claims.role != UserRoles.trabajadorUdi &&
-        claims.role != UserRoles.jefeUdi) {
+    if (!await _isAuthorizedHoursRegistrar(claims)) {
       return _forbiddenResponse(
-        'Solo los trabajadores de la UDI pueden registrar qué laboratorios están ocupados.',
+        'Solo el Jefe de la UDI y el trabajador designado pueden editar horas de servicio social.',
       );
     }
 
     final body = await _readJsonBody(request);
-    final isOccupied = body['isOccupied'] as bool? ?? false;
-    final group = body['occupiedByGroup'] as String?;
-    final subject = body['subjectOrReason'] as String?;
+    final checkInRaw = body['checkIn'] as String?;
+    final checkOutRaw = body['checkOut'] as String?;
+    final activityDescription =
+        (body['activityDescription'] as String? ?? '').trim();
 
-    final updated = await repository.updateLaboratoryStatus(
-      labId: id,
-      isOccupied: isOccupied,
-      occupiedByGroup: group,
-      subjectOrReason: subject,
-      updatedByName: claims.fullName,
-    );
-
-    if (updated == null) {
-      return _jsonResponse(404, <String, Object?>{
-        'error': 'Laboratorio no encontrado',
+    if (checkInRaw == null || checkOutRaw == null) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Datos incompletos',
+        'message': 'Ingresa la fecha y hora de entrada y de salida.',
       });
     }
 
+    final checkIn = DateTime.tryParse(checkInRaw);
+    final checkOut = DateTime.tryParse(checkOutRaw);
+    if (checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Horario inválido',
+        'message': 'La hora de salida debe ser posterior a la hora de entrada.',
+      });
+    }
+
+    // Find student ID before update to check 480h threshold crossing
+    final existingAll = await repository.listSocialServiceHours();
+    SocialServiceHourRecord? target;
+    for (final item in existingAll) {
+      if (item.id == id) {
+        target = item;
+        break;
+      }
+    }
+    if (target == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Registro de horas no encontrado',
+      });
+    }
+
+    final previousTotal =
+        await repository.getStudentTotalHours(target.studentId);
+
+    final updated = await repository.updateSocialServiceHourRecord(
+      recordId: id,
+      checkIn: checkIn,
+      checkOut: checkOut,
+      updatedByName: claims.fullName,
+      activityDescription: activityDescription,
+    );
+    if (updated == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Registro de horas no encontrado',
+      });
+    }
+
+    final newTotal = await repository.getStudentTotalHours(updated.studentId);
+    var completionNotified = const <String>[];
+    if (previousTotal < EscomCatalog.targetSocialServiceHours &&
+        newTotal >= EscomCatalog.targetSocialServiceHours) {
+      final student = await repository.findUserById(updated.studentId);
+      if (student != null) {
+        final jefeEmail =
+            await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+        completionNotified =
+            await mailtrapService.sendSocialServiceHoursCompletedEmails(
+          student: student,
+          totalHours: newTotal,
+          jefeEmailOverride: jefeEmail,
+        );
+      }
+    }
+
     return _jsonResponse(200, <String, Object?>{
-      'laboratory': updated.toJson(),
+      'hourRecord': updated.toJson(),
+      'studentTotalHours': newTotal,
+      'hoursCompleted': newTotal >= EscomCatalog.targetSocialServiceHours,
+      'completionNotified': completionNotified,
+    });
+  }
+
+  Future<Response> _handleDeleteSocialServiceHours(
+    Request request,
+    String id,
+  ) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (!await _isAuthorizedHoursRegistrar(claims)) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI y el trabajador designado pueden eliminar registros de horas.',
+      );
+    }
+
+    final deleted = await repository.deleteSocialServiceHourRecord(id);
+    if (deleted == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Registro de horas no encontrado',
+      });
+    }
+
+    final newTotal = await repository.getStudentTotalHours(deleted.studentId);
+    return _jsonResponse(200, <String, Object?>{
+      'deleted': true,
+      'id': id,
+      'studentTotalHours': newTotal,
+    });
+  }
+
+  static String _todayDateString() {
+    final now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<Response> _handleGetLaboratoryOccupancy(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final dateParam = (request.url.queryParameters['date'] ?? '').trim();
+    final recordDate = dateParam.isNotEmpty ? dateParam : _todayDateString();
+    final slots = await repository.listLaboratoryOccupancyForDate(recordDate);
+
+    return _jsonResponse(200, <String, Object?>{
+      'date': recordDate,
+      'laboratories': EscomCatalog.laboratories,
+      'escomHourSlots': EscomCatalog.escomHourSlots,
+      'slots': slots.map((s) => s.toJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleSetLaboratoryOccupancy(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    if (claims.role != UserRoles.trabajadorUdi &&
+        claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el personal de la UDI puede registrar la ocupación dicotómica de laboratorios.',
+      );
+    }
+
+    final body = await _readJsonBody(request);
+    final labCode = (body['labCode'] as String? ?? '').trim();
+    final dateParam = (body['date'] as String? ?? '').trim();
+    final recordDate = dateParam.isNotEmpty ? dateParam : _todayDateString();
+    final hourSlot = (body['hourSlot'] as String? ?? '').trim();
+    final isOccupied = body['isOccupied'] as bool? ?? false;
+
+    final updated = await repository.setLaboratorySlotOccupancy(
+      labCode: labCode,
+      recordDate: recordDate,
+      hourSlot: hourSlot,
+      isOccupied: isOccupied,
+      updatedByName: claims.fullName,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'slot': updated.toJson(),
     });
   }
 

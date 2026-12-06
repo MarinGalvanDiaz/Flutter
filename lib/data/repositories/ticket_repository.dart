@@ -136,8 +136,7 @@ class TicketRepository {
         laboratory: type == TicketType.malFuncionamiento ? laboratory : null,
         equipmentCode:
             type == TicketType.malFuncionamiento ? equipmentCode : null,
-        problemPhotoBase64:
-            type == TicketType.malFuncionamiento ? problemPhotoBase64 : null,
+        problemPhotoBase64: problemPhotoBase64,
         createdById: creator.id,
         createdByName: creator.fullName,
         createdByEmail: creator.email,
@@ -323,9 +322,19 @@ class TicketRepository {
     return result;
   }
 
-  /// Lists all students (`alumno` and `servicio_social`) for role modification by Jefe UDI.
-  Future<List<UserModel>> getStudentsAndSocialService() =>
-      apiClient.fetchStudentsAndSocialService();
+  /// Checks whether an active report already exists for [laboratory] + [equipmentCode].
+  Future<TicketModel?> checkActiveDuplicateTicket({
+    required String laboratory,
+    required String equipmentCode,
+  }) =>
+      apiClient.checkActiveDuplicateTicket(
+        laboratory: laboratory,
+        equipmentCode: equipmentCode,
+      );
+
+  /// Lists all students (`alumno` and `servicio_social`) with optional name search.
+  Future<List<UserModel>> getStudentsAndSocialService({String? searchQuery}) =>
+      apiClient.fetchStudentsAndSocialService(searchQuery: searchQuery);
 
   /// Changes a user's role between `alumno` and `servicio_social` (`jefe_udi` action).
   Future<UserModel> changeUserRole({
@@ -333,6 +342,16 @@ class TicketRepository {
     required UserRole newRole,
   }) =>
       apiClient.changeUserRole(targetUserId: targetUserId, newRole: newRole);
+
+  /// Selects or changes which single UDI worker can register social service hours (`jefe_udi`).
+  Future<SystemAlertModel> setDesignatedHoursWorker({
+    required UserModel worker,
+    required String updatedByUserId,
+  }) =>
+      apiClient.setDesignatedHoursWorker(
+        worker: worker,
+        updatedByUserId: updatedByUserId,
+      );
 
   /// Requests help from other UDI personnel on a ticket (`servicio_social` action).
   Future<TicketModel> requestHelpOnTicket({
@@ -353,50 +372,96 @@ class TicketRepository {
     return updated;
   }
 
-  /// Fetches social service hours registered for a student (or all students).
-  Future<List<SocialServiceHourModel>> getSocialServiceHours({
+  /// Fetches social service hours and the student summary table.
+  Future<
+      ({
+        List<SocialServiceHourModel> hours,
+        List<SocialServiceStudentSummaryModel> studentsSummary,
+        String? designatedWorkerId,
+        String? designatedWorkerName,
+      })> getSocialServiceHoursBundle({
     String? studentId,
   }) =>
-      apiClient.fetchSocialServiceHours(studentId: studentId);
+      apiClient.fetchSocialServiceHoursBundle(studentId: studentId);
 
-  /// Registers social service hours for a `servicio_social` student (`trabajador_udi` action).
-  Future<SocialServiceHourModel> recordSocialServiceHours({
+  /// Registers social service hours from [checkIn] and [checkOut] timestamps.
+  Future<
+      ({
+        SocialServiceHourModel record,
+        bool hoursCompleted,
+        List<String> completionNotified,
+      })> recordSocialServiceHours({
     required UserModel student,
-    required UserModel worker,
-    required double hours,
-    required String activityDescription,
+    required UserModel recorder,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
   }) async {
-    final record = await apiClient.recordSocialServiceHours(
+    final result = await apiClient.recordSocialServiceHours(
       student: student,
-      worker: worker,
-      hours: hours,
+      recorder: recorder,
+      checkIn: checkIn,
+      checkOut: checkOut,
       activityDescription: activityDescription,
     );
     await notificationService.showNotification(
-      title: 'Horas de Servicio Social Registradas',
-      body:
-          'Se registraron ${hours.toStringAsFixed(1)} hrs para ${student.fullName}.',
+      title: result.completionNotified.isNotEmpty
+          ? '¡480 Horas de Servicio Social Concluidas!'
+          : 'Horas de Servicio Social Registradas',
+      body: result.completionNotified.isNotEmpty
+          ? '${student.fullName} completó sus 480 hrs. Mailtrap notificó a: ${result.completionNotified.join(" y ")}.'
+          : 'Se registraron ${result.record.hours.toStringAsFixed(2)} hrs para ${student.fullName}.',
     );
-    return record;
+    return result;
   }
 
-  /// Lists all ESCOM laboratories and whether they are currently occupied.
-  Future<List<LaboratoryStatusModel>> getLaboratoriesStatus() =>
-      apiClient.fetchLaboratoriesStatus();
+  /// Updates an existing social service hour record (`checkIn` & `checkOut`).
+  Future<
+      ({
+        SocialServiceHourModel record,
+        bool hoursCompleted,
+        List<String> completionNotified,
+      })> updateSocialServiceHours({
+    required String recordId,
+    required UserModel actor,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    String activityDescription = '',
+  }) =>
+      apiClient.updateSocialServiceHours(
+        recordId: recordId,
+        actor: actor,
+        checkIn: checkIn,
+        checkOut: checkOut,
+        activityDescription: activityDescription,
+      );
 
-  /// Updates whether an ESCOM laboratory is occupied (`trabajador_udi` action).
-  Future<LaboratoryStatusModel> updateLaboratoryStatus({
-    required String labId,
+  /// Deletes a social service hour record.
+  Future<void> deleteSocialServiceHours({
+    required String recordId,
+    required UserModel actor,
+  }) =>
+      apiClient.deleteSocialServiceHours(recordId: recordId, actor: actor);
+
+  /// Lists dichotomous occupancy (12 labs x 9 ESCOM hour slots) for [recordDate] (`YYYY-MM-DD`).
+  Future<List<LaboratorySlotOccupancyModel>> getLaboratoryOccupancyForDate(
+    String recordDate,
+  ) =>
+      apiClient.fetchLaboratoryOccupancyForDate(recordDate);
+
+  /// Sets dichotomous occupancy (`isOccupied`) for an ESCOM laboratory and hour slot.
+  Future<LaboratorySlotOccupancyModel> setLaboratorySlotOccupancy({
+    required String labCode,
+    required String recordDate,
+    required String hourSlot,
     required bool isOccupied,
     required String updatedByName,
-    String? occupiedByGroup,
-    String? subjectOrReason,
   }) =>
-      apiClient.updateLaboratoryStatus(
-        labId: labId,
+      apiClient.setLaboratorySlotOccupancy(
+        labCode: labCode,
+        recordDate: recordDate,
+        hourSlot: hourSlot,
         isOccupied: isOccupied,
         updatedByName: updatedByName,
-        occupiedByGroup: occupiedByGroup,
-        subjectOrReason: subjectOrReason,
       );
 }

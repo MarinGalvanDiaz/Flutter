@@ -3,17 +3,32 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
+import '../../../../domain/models/udi_operations_models.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/internet_outage_banner.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Allows ESCOM students to lift a report of the two supported types:
-/// 1. [TicketType.malFuncionamiento]: Description required + Optional photo of the problem.
-/// 2. [TicketType.perdidaCorreo]: Direct institutional email request only.
-///
-/// Works seamlessly both online (PostgreSQL + Mailtrap notification to Student
-/// and Jefe UDI) and offline (SQLite `pending_reports` queue with auto-upload).
+/// Equipment target types inside each of the 12 ESCOM laboratories.
+enum LabTargetKind {
+  pc('PC', 'Computadora (PC 1 - 37)', Icons.computer_rounded),
+  proyector('Proyector', 'Proyector', Icons.videocam_outlined),
+  aireAcondicionado('A/C', 'Aire Acondicionado (A/C)', Icons.ac_unit_rounded);
+
+  const LabTargetKind(this.codePrefix, this.label, this.icon);
+
+  final String codePrefix;
+  final String label;
+  final IconData icon;
+}
+
+/// Allows ESCOM students and UDI workers to lift a report:
+/// 1. [TicketType.malFuncionamiento]:
+///    - Selects 1 of the 12 official ESCOM laboratories (`1104` .. `4013`).
+///    - Selects either a PC number (`PC-01` .. `PC-37`), `Proyector`, or `A/C`.
+///    - Detects and blocks duplicate active reports for the same laboratory + equipment.
+///    - Requires description + mandatory photo evidence.
+/// 2. [TicketType.perdidaCorreo]: Direct institutional email request + mandatory photo.
 class CreateReportView extends StatefulWidget {
   /// Creates a [CreateReportView].
   const CreateReportView({
@@ -22,12 +37,16 @@ class CreateReportView extends StatefulWidget {
     required this.ticketsViewModel,
     required this.photoService,
     this.initialType = TicketType.malFuncionamiento,
+    this.embeddedInMenu = false,
+    this.onReportCreated,
   });
 
   final UserModel currentUser;
   final TicketsViewModel ticketsViewModel;
   final HardwarePhotoService photoService;
   final TicketType initialType;
+  final bool embeddedInMenu;
+  final VoidCallback? onReportCreated;
 
   @override
   State<CreateReportView> createState() => _CreateReportViewState();
@@ -39,33 +58,69 @@ class _CreateReportViewState extends State<CreateReportView> {
 
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
-  final TextEditingController _equipmentController = TextEditingController();
-  String _selectedLaboratory = 'Laboratorio 1 - Cómputo Básico';
+
+  String _selectedLaboratory = EscomCatalog.laboratoryLabels.first;
+  LabTargetKind _selectedTargetKind = LabTargetKind.pc;
+  int _selectedPcNumber = 1;
+
+  TicketModel? _duplicateActiveTicket;
+  bool _checkingDuplicate = false;
+
   String? _problemPhotoBase64;
   String? _photoValidationError;
 
-  static const List<String> _escomLabs = <String>[
-    'Laboratorio 1 - Cómputo Básico',
-    'Laboratorio 2 - Redes y Telecomunicaciones',
-    'Laboratorio 3 - Sistemas Distribuidos',
-    'Laboratorio 4 - Ingeniería de Software',
-    'Laboratorio 5 - Electrónica y Arquitectura',
-    'Sala CIC / Sala de Impresión UDI',
-    'Biblioteca ESCOM - Área Digital',
-  ];
+  String get _resolvedEquipmentCode {
+    switch (_selectedTargetKind) {
+      case LabTargetKind.pc:
+        return EscomCatalog.pcCode(_selectedPcNumber);
+      case LabTargetKind.proyector:
+        return 'Proyector';
+      case LabTargetKind.aireAcondicionado:
+        return 'A/C';
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _selectedType = widget.initialType;
+    _checkDuplicateSelection();
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
-    _equipmentController.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkDuplicateSelection() async {
+    if (_selectedType != TicketType.malFuncionamiento) {
+      if (mounted) {
+        setState(() {
+          _duplicateActiveTicket = null;
+          _checkingDuplicate = false;
+        });
+      }
+      return;
+    }
+
+    final lab = _selectedLaboratory;
+    final equip = _resolvedEquipmentCode;
+    setState(() => _checkingDuplicate = true);
+
+    final dup = await widget.ticketsViewModel.checkActiveDuplicate(
+      laboratory: lab,
+      equipmentCode: equip,
+    );
+
+    if (!mounted) return;
+    if (lab == _selectedLaboratory && equip == _resolvedEquipmentCode) {
+      setState(() {
+        _duplicateActiveTicket = dup;
+        _checkingDuplicate = false;
+      });
+    }
   }
 
   Future<void> _pickPhoto(bool fromCamera) async {
@@ -83,6 +138,18 @@ class _CreateReportViewState extends State<CreateReportView> {
   Future<void> _submitReport() async {
     if (_selectedType == TicketType.malFuncionamiento) {
       if (!_formKey.currentState!.validate()) return;
+
+      // Re-verify duplicate right before submitting
+      final dup = await widget.ticketsViewModel.checkActiveDuplicate(
+        laboratory: _selectedLaboratory,
+        equipmentCode: _resolvedEquipmentCode,
+      );
+      if (dup != null) {
+        if (mounted) {
+          setState(() => _duplicateActiveTicket = dup);
+        }
+        return;
+      }
     }
 
     if (_problemPhotoBase64 == null || _problemPhotoBase64!.trim().isEmpty) {
@@ -93,11 +160,12 @@ class _CreateReportViewState extends State<CreateReportView> {
       return;
     }
 
+    final equip = _resolvedEquipmentCode;
     final title = _selectedType == TicketType.perdidaCorreo
         ? 'Solicitud de Correo Institucional (@alumno.ipn.mx)'
         : (_titleController.text.trim().isNotEmpty
             ? _titleController.text.trim()
-            : 'Mal funcionamiento en $_selectedLaboratory');
+            : 'Falla en $equip ($_selectedLaboratory)');
 
     final description = _selectedType == TicketType.perdidaCorreo
         ? 'Solicitud de correo institucional para ${widget.currentUser.fullName} (Boleta: ${widget.currentUser.identifier}).'
@@ -111,154 +179,176 @@ class _CreateReportViewState extends State<CreateReportView> {
       laboratory: _selectedType == TicketType.malFuncionamiento
           ? _selectedLaboratory
           : null,
-      equipmentCode: _selectedType == TicketType.malFuncionamiento
-          ? _equipmentController.text.trim()
-          : null,
+      equipmentCode:
+          _selectedType == TicketType.malFuncionamiento ? equip : null,
       problemPhotoBase64: _problemPhotoBase64,
     );
 
     if (ok && mounted) {
-      Navigator.of(context).pop(true);
+      _titleController.clear();
+      _descriptionController.clear();
+      setState(() {
+        _problemPhotoBase64 = null;
+        _photoValidationError = null;
+      });
+      await _checkDuplicateSelection();
+      if (!mounted) return;
+      if (widget.embeddedInMenu) {
+        widget.onReportCreated?.call();
+      } else {
+        Navigator.of(context).pop(true);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isOnline = widget.ticketsViewModel.isOnline;
+    final hasBlockingDuplicate =
+        _selectedType == TicketType.malFuncionamiento &&
+            _duplicateActiveTicket != null;
+
+    final bodyContent = SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              InternetOutageBanner(
+                alert: widget.ticketsViewModel.systemAlert,
+              ),
+              if (!isOnline)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: EscomTheme.warningAmber.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: const Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.save_outlined,
+                        color: EscomTheme.warningAmber,
+                      ),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Sin conexión a internet: Tu reporte se guardará en SQLite local y se subirá automáticamente en cuanto regrese la red.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF9A3412),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              const Text(
+                '1. Selecciona el Tipo de Reporte',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _ReportTypeSelectorCard(
+                      type: TicketType.malFuncionamiento,
+                      icon: Icons.computer_rounded,
+                      isSelected:
+                          _selectedType == TicketType.malFuncionamiento,
+                      onTap: () {
+                        setState(() {
+                          _selectedType = TicketType.malFuncionamiento;
+                        });
+                        _checkDuplicateSelection();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ReportTypeSelectorCard(
+                      type: TicketType.perdidaCorreo,
+                      icon: Icons.alternate_email_rounded,
+                      isSelected: _selectedType == TicketType.perdidaCorreo,
+                      onTap: () {
+                        setState(() {
+                          _selectedType = TicketType.perdidaCorreo;
+                          _duplicateActiveTicket = null;
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              if (_selectedType == TicketType.malFuncionamiento)
+                _buildMalFuncionamientoForm()
+              else
+                _buildPerdidaCorreoCard(),
+
+              const SizedBox(height: 20),
+
+              ListenableBuilder(
+                listenable: widget.ticketsViewModel,
+                builder: (context, _) {
+                  return ElevatedButton.icon(
+                    onPressed: (widget.ticketsViewModel.isLoading ||
+                            hasBlockingDuplicate ||
+                            _checkingDuplicate)
+                        ? null
+                        : _submitReport,
+                    icon: Icon(
+                      hasBlockingDuplicate
+                          ? Icons.block_rounded
+                          : (isOnline
+                              ? Icons.send_rounded
+                              : Icons.cloud_download_rounded),
+                    ),
+                    label: Text(
+                      hasBlockingDuplicate
+                          ? 'Envío Bloqueado: Equipo ya tiene reporte activo'
+                          : (isOnline
+                              ? (_selectedType == TicketType.perdidaCorreo
+                                  ? 'Solicitar Correo Institucional Ahora'
+                                  : 'Enviar Reporte ($_resolvedEquipmentCode)')
+                              : 'Guardar Reporte en SQLite (Subida Automática)'),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (widget.embeddedInMenu) {
+      return bodyContent;
+    }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Levantar Reporte • UDI ESCOM'),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(18),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // Show Global Internet Outage Banner if Jefe UDI activated it
-                  InternetOutageBanner(
-                    alert: widget.ticketsViewModel.systemAlert,
-                  ),
-
-                  // Offline Persistence Notice
-                  if (!isOnline)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFF7ED),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: EscomTheme.warningAmber.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: const Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.save_outlined,
-                            color: EscomTheme.warningAmber,
-                          ),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Sin conexión a internet: Tu reporte se guardará en la base de datos local SQLite y se subirá automáticamente en cuanto regrese la red.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF9A3412),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // Step 1: Select Report Type (2 Options for ESCOM Student)
-                  const Text(
-                    '1. Selecciona el Tipo de Reporte',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: _ReportTypeSelectorCard(
-                          type: TicketType.malFuncionamiento,
-                          icon: Icons.computer_rounded,
-                          isSelected:
-                              _selectedType == TicketType.malFuncionamiento,
-                          onTap: () {
-                            setState(() {
-                              _selectedType = TicketType.malFuncionamiento;
-                            });
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _ReportTypeSelectorCard(
-                          type: TicketType.perdidaCorreo,
-                          icon: Icons.alternate_email_rounded,
-                          isSelected: _selectedType == TicketType.perdidaCorreo,
-                          onTap: () {
-                            setState(() {
-                              _selectedType = TicketType.perdidaCorreo;
-                            });
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-
-                  // Conditional Body based on selected report type
-                  if (_selectedType == TicketType.malFuncionamiento)
-                    _buildMalFuncionamientoForm()
-                  else
-                    _buildPerdidaCorreoCard(),
-
-                  const SizedBox(height: 20),
-
-                  // Mailtrap & Offline Submission Button
-                  ListenableBuilder(
-                    listenable: widget.ticketsViewModel,
-                    builder: (context, _) {
-                      return ElevatedButton.icon(
-                        onPressed: widget.ticketsViewModel.isLoading
-                            ? null
-                            : _submitReport,
-                        icon: Icon(
-                          isOnline
-                              ? Icons.send_rounded
-                              : Icons.cloud_download_rounded,
-                        ),
-                        label: Text(
-                          isOnline
-                              ? (_selectedType == TicketType.perdidaCorreo
-                                  ? 'Solicitar Correo Institucional Ahora'
-                                  : 'Enviar Reporte y Notificar por Mailtrap')
-                              : 'Guardar Reporte en SQLite (Subida Automática)',
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+      body: SafeArea(child: bodyContent),
     );
   }
 
   Widget _buildMalFuncionamientoForm() {
+    final dup = _duplicateActiveTicket;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -269,21 +359,24 @@ class _CreateReportViewState extends State<CreateReportView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               const Text(
-                '2. Detalles del Mal Funcionamiento del Equipo',
+                '2. Laboratorio y Equipo Afectado (PC 1-37 / Proyector / A/C)',
                 style: TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 14),
+
+              // Official 12 ESCOM Laboratories Dropdown
               DropdownButtonFormField<String>(
+                key: ValueKey<String>(_selectedLaboratory),
                 initialValue: _selectedLaboratory,
                 isExpanded: true,
                 decoration: const InputDecoration(
-                  labelText: 'Laboratorio o Área de la ESCOM',
+                  labelText: 'Laboratorio Oficial ESCOM (12 Laboratorios)',
                   prefixIcon: Icon(Icons.meeting_room_outlined),
                 ),
-                items: _escomLabs
+                items: EscomCatalog.laboratoryLabels
                     .map(
                       (lab) => DropdownMenuItem<String>(
                         value: lab,
@@ -297,24 +390,170 @@ class _CreateReportViewState extends State<CreateReportView> {
                 onChanged: (val) {
                   if (val != null) {
                     setState(() => _selectedLaboratory = val);
+                    _checkDuplicateSelection();
                   }
                 },
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _equipmentController,
-                decoration: const InputDecoration(
-                  labelText: 'Código / Número de Equipo (Ej. PC-14, Monitor-03)',
-                  prefixIcon: Icon(Icons.desktop_windows_outlined),
+              const SizedBox(height: 16),
+
+              // Target Kind Selector: PC (1..37) | Proyector | A/C
+              const Text(
+                'Selecciona el Elemento del Laboratorio:',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13.5,
                 ),
               ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: LabTargetKind.values.map((kind) {
+                  final selected = _selectedTargetKind == kind;
+                  return ChoiceChip(
+                    avatar: Icon(
+                      kind.icon,
+                      size: 18,
+                      color: selected ? Colors.white : EscomTheme.escomBlue,
+                    ),
+                    label: Text(kind.label),
+                    selected: selected,
+                    selectedColor: EscomTheme.escomBlue,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : const Color(0xFF1E293B),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedTargetKind = kind);
+                      _checkDuplicateSelection();
+                    },
+                  );
+                }).toList(),
+              ),
+
+              // If PC is chosen, show interactive PC 1..37 picker
+              if (_selectedTargetKind == LabTargetKind.pc) ...<Widget>[
+                const SizedBox(height: 14),
+                DropdownButtonFormField<int>(
+                  key: ValueKey<int>(_selectedPcNumber),
+                  initialValue: _selectedPcNumber,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Número de Computadora (37 PCs por Laboratorio)',
+                    prefixIcon: Icon(Icons.desktop_windows_outlined),
+                  ),
+                  items: List<DropdownMenuItem<int>>.generate(
+                    EscomCatalog.pcsPerLaboratory,
+                    (index) {
+                      final num = index + 1;
+                      final code = EscomCatalog.pcCode(num);
+                      return DropdownMenuItem<int>(
+                        value: num,
+                        child: Text('Computadora $code (Equipo #$num de 37)'),
+                      );
+                    },
+                  ),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedPcNumber = val);
+                      _checkDuplicateSelection();
+                    }
+                  },
+                ),
+              ],
+
               const SizedBox(height: 12),
+
+              // Real-time Duplicate Detection Banner
+              if (_checkingDuplicate)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: LinearProgressIndicator(minHeight: 3),
+                )
+              else if (dup != null)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: EscomTheme.outageAlertRed,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: EscomTheme.outageAlertRed,
+                        size: 26,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              'Reporte Duplicado Detectado • Folio ${dup.folio}',
+                              style: const TextStyle(
+                                color: EscomTheme.outageAlertRed,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'El elemento $_resolvedEquipmentCode en $_selectedLaboratory ya cuenta con un reporte activo (${dup.status.label}: "${dup.title}"). No es necesario levantar otro ticket hasta que sea cerrado.',
+                              style: const TextStyle(
+                                color: Color(0xFF7F1D1D),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: EscomTheme.successGreen.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 17,
+                        color: EscomTheme.successGreen,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Sin reportes activos duplicados para $_resolvedEquipmentCode en $_selectedLaboratory.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: EscomTheme.successGreen,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              const SizedBox(height: 14),
               TextFormField(
                 controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Título Breve de la Falla',
-                  hintText: 'Ej. No enciende CPU o sin salida de video',
-                  prefixIcon: Icon(Icons.title_rounded),
+                decoration: InputDecoration(
+                  labelText: 'Título Breve de la Falla ($_resolvedEquipmentCode)',
+                  hintText: 'Ej. No enciende / Sin señal de video / No enfría',
+                  prefixIcon: const Icon(Icons.title_rounded),
                 ),
                 validator: (val) {
                   if (val == null || val.trim().length < 4) {
@@ -326,11 +565,11 @@ class _CreateReportViewState extends State<CreateReportView> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _descriptionController,
-                maxLines: 4,
+                maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: 'Descripción del Problema (Obligatoria)',
                   hintText:
-                      'Describe qué sucede con el equipo para que el personal de la UDI o servicio social lo atienda...',
+                      'Describe la falla detectada para que el personal de la UDI la resuelva...',
                   alignLabelWithHint: true,
                 ),
                 validator: (val) {
@@ -342,97 +581,9 @@ class _CreateReportViewState extends State<CreateReportView> {
               ),
               const SizedBox(height: 16),
 
-              // Mandatory Photo of the Problem / Evidence
-              const Text(
+              _buildPhotoPickerSection(
                 'Fotografía de Evidencia (* Obligatoria para levantar ticket)',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
-                ),
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Para levantar un ticket debes añadir una foto con la cámara o desde tu galería.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickPhoto(true),
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Cámara'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickPhoto(false),
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Galería'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_photoValidationError != null) ...<Widget>[
-                const SizedBox(height: 8),
-                Text(
-                  _photoValidationError!,
-                  style: const TextStyle(
-                    color: EscomTheme.outageAlertRed,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
-              if (_problemPhotoBase64 != null) ...<Widget>[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: EscomTheme.escomCyan.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: EscomTheme.escomCyan.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.memory(
-                          base64Decode(_problemPhotoBase64!),
-                          width: 48,
-                          height: 48,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.image_outlined,
-                            size: 40,
-                            color: EscomTheme.escomCyan,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
-                          'Fotografía del problema adjuntada correctamente.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () {
-                          setState(() => _problemPhotoBase64 = null);
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -440,7 +591,6 @@ class _CreateReportViewState extends State<CreateReportView> {
     );
   }
 
-  /// "en caso del correo, podrán solicitar el correo institucional solamente"
   Widget _buildPerdidaCorreoCard() {
     return Card(
       child: Padding(
@@ -476,7 +626,7 @@ class _CreateReportViewState extends State<CreateReportView> {
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'No requiere descripción de equipo ni fotografía.',
+                        'Reposición o recuperación de cuenta @alumno.ipn.mx.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: Color(0xFF64748B),
@@ -488,17 +638,12 @@ class _CreateReportViewState extends State<CreateReportView> {
               ],
             ),
             const Divider(height: 28),
-            const Text(
-              'Se generará automáticamente tu solicitud ante la Unidad de Informática con los siguientes datos institucionales:',
-              style: TextStyle(fontSize: 13.5),
-            ),
-            const SizedBox(height: 12),
             _InfoRow(
-              label: 'Alumno Solicitante:',
+              label: 'Solicitante:',
               value: widget.currentUser.fullName,
             ),
             _InfoRow(
-              label: 'Número de Boleta:',
+              label: 'Boleta / ID:',
               value: widget.currentUser.identifier,
             ),
             _InfoRow(
@@ -510,85 +655,105 @@ class _CreateReportViewState extends State<CreateReportView> {
               value: 'Reposición / Recuperación de Correo @alumno.ipn.mx',
             ),
             const SizedBox(height: 14),
-            const Text(
+            _buildPhotoPickerSection(
               'Fotografía de Credencial / Evidencia (* Obligatoria para levantar ticket)',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13.5,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(true),
-                    icon: const Icon(Icons.camera_alt_outlined),
-                    label: const Text('Cámara'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickPhoto(false),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Galería'),
-                  ),
-                ),
-              ],
-            ),
-            if (_problemPhotoBase64 != null) ...<Widget>[
-              const SizedBox(height: 10),
-              const Text(
-                '✓ Fotografía adjuntada correctamente.',
-                style: TextStyle(
-                  color: EscomTheme.successGreen,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
-                ),
-              ),
-            ],
-            if (_photoValidationError != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(
-                _photoValidationError!,
-                style: const TextStyle(
-                  color: EscomTheme.outageAlertRed,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.forward_to_inbox_rounded,
-                    size: 18,
-                    color: EscomTheme.escomBlue,
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Mailtrap enviará de recibido a tu correo y al Jefe de la UDI inmediatamente.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildPhotoPickerSection(String heading) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          heading,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 13.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _pickPhoto(true),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('Cámara'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _pickPhoto(false),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Galería'),
+              ),
+            ),
+          ],
+        ),
+        if (_problemPhotoBase64 != null) ...<Widget>[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: EscomTheme.escomCyan.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: EscomTheme.escomCyan.withValues(alpha: 0.3),
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(
+                    base64Decode(_problemPhotoBase64!),
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.image_outlined,
+                      size: 36,
+                      color: EscomTheme.escomCyan,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Fotografía adjuntada correctamente.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () {
+                    setState(() => _problemPhotoBase64 = null);
+                  },
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_photoValidationError != null) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            _photoValidationError!,
+            style: const TextStyle(
+              color: EscomTheme.outageAlertRed,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -619,7 +784,9 @@ class _ReportTypeSelectorCard extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isSelected ? activeColor.withValues(alpha: 0.1) : Colors.white,
+          color: isSelected
+              ? activeColor.withValues(alpha: 0.1)
+              : Theme.of(context).cardColor,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected ? activeColor : const Color(0xFFCBD5E1),
@@ -651,7 +818,7 @@ class _ReportTypeSelectorCard extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 13.5,
-                color: isSelected ? activeColor : const Color(0xFF1E293B),
+                color: isSelected ? activeColor : null,
               ),
             ),
             const SizedBox(height: 4),
@@ -683,7 +850,7 @@ class _InfoRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           SizedBox(
-            width: 145,
+            width: 135,
             child: Text(
               label,
               style: const TextStyle(

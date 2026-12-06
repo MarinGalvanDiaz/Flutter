@@ -116,7 +116,46 @@ class UserRecord {
   }
 }
 
-/// Represents the global internet outage banner state controlled by `jefe_udi`.
+/// Official catalog of ESCOM laboratories, equipment codes, and 1.5h ESCOM blocks.
+class EscomCatalog {
+  static const double targetSocialServiceHours = 480.0;
+
+  static const Map<String, String> laboratories = <String, String>{
+    '1104': '1104: Laboratorio de Redes',
+    '1105': '1105: Laboratorio de programación 1',
+    '1106': '1106: Laboratorio de programación 2',
+    '1107': '1107: Laboratorio de programación 3',
+    '2104': '2104: Laboratorio de sistemas 1',
+    '2105': '2105: Laboratorio de sistemas 2',
+    '2106': '2106: Laboratorio de sistemas 3',
+    '2107': '2107: Laboratorio de sistemas 4',
+    '3012': '3012: Laboratorio de ciencia de datos 1',
+    '3013': '3013: Laboratorio de ciencia de datos 2',
+    '4012': '4012: Laboratorio de IA 1',
+    '4013': '4013: Laboratorio de IA 2',
+  };
+
+  static const List<String> escomHourSlots = <String>[
+    '07:00 - 08:30',
+    '08:30 - 10:00',
+    '10:30 - 12:00',
+    '12:00 - 13:30',
+    '13:30 - 15:00',
+    '15:00 - 16:30',
+    '16:30 - 18:00',
+    '18:30 - 20:00',
+    '20:00 - 21:30',
+  ];
+
+  /// Valid equipment codes per laboratory: PC-01..PC-37, Proyector, A/C.
+  static List<String> get validEquipmentCodes => <String>[
+        for (var i = 1; i <= 37; i++) 'PC-${i.toString().padLeft(2, '0')}',
+        'Proyector',
+        'A/C',
+      ];
+}
+
+/// Represents the global internet outage banner state and system settings controlled by `jefe_udi`.
 class SystemAlertRecord {
   /// Creates a [SystemAlertRecord].
   const SystemAlertRecord({
@@ -124,17 +163,23 @@ class SystemAlertRecord {
     required this.outageMessage,
     required this.updatedAt,
     this.updatedBy,
+    this.designatedHoursWorkerId,
+    this.designatedHoursWorkerName,
   });
 
   final bool internetOutageActive;
   final String outageMessage;
   final String? updatedBy;
+  final String? designatedHoursWorkerId;
+  final String? designatedHoursWorkerName;
   final DateTime updatedAt;
 
   Map<String, Object?> toJson() => <String, Object?>{
         'internetOutageActive': internetOutageActive,
         'outageMessage': outageMessage,
         'updatedBy': updatedBy,
+        'designatedHoursWorkerId': designatedHoursWorkerId,
+        'designatedHoursWorkerName': designatedHoursWorkerName,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 }
@@ -310,7 +355,7 @@ class TicketRecord {
   }
 }
 
-/// Represents a record of social service hours registered by a UDI worker.
+/// Represents a record of social service hours calculated from entry & exit times.
 class SocialServiceHourRecord {
   /// Creates a [SocialServiceHourRecord].
   const SocialServiceHourRecord({
@@ -320,9 +365,11 @@ class SocialServiceHourRecord {
     required this.studentBoleta,
     required this.recordedById,
     required this.recordedByName,
+    required this.checkIn,
+    required this.checkOut,
     required this.hours,
-    required this.activityDescription,
     required this.workDate,
+    this.activityDescription = '',
   });
 
   final String id;
@@ -331,9 +378,28 @@ class SocialServiceHourRecord {
   final String studentBoleta;
   final String recordedById;
   final String recordedByName;
+  final DateTime checkIn;
+  final DateTime checkOut;
   final double hours;
   final String activityDescription;
   final DateTime workDate;
+
+  /// Calculates decimal hours between [checkIn] and [checkOut] rounded to 2 decimals.
+  static double calculateHours(DateTime checkIn, DateTime checkOut) {
+    final minutes = checkOut.difference(checkIn).inMinutes;
+    if (minutes <= 0) {
+      throw ArgumentError(
+        'La hora de salida debe ser posterior a la hora de entrada.',
+      );
+    }
+    final raw = minutes / 60.0;
+    if (raw > 24.0) {
+      throw ArgumentError(
+        'Un registro individual no puede exceder 24 horas continuas.',
+      );
+    }
+    return double.parse(raw.toStringAsFixed(2));
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
@@ -342,39 +408,44 @@ class SocialServiceHourRecord {
         'studentBoleta': studentBoleta,
         'recordedById': recordedById,
         'recordedByName': recordedByName,
+        'checkIn': checkIn.toUtc().toIso8601String(),
+        'checkOut': checkOut.toUtc().toIso8601String(),
         'hours': hours,
         'activityDescription': activityDescription,
         'workDate': workDate.toUtc().toIso8601String(),
       };
 }
 
-/// Represents the occupancy state of an ESCOM computer laboratory.
-class LaboratoryStatusRecord {
-  /// Creates a [LaboratoryStatusRecord].
-  const LaboratoryStatusRecord({
+/// Represents dichotomous occupancy (Occupied / Free) of an ESCOM lab for a date & ESCOM hour block.
+class LaboratorySlotOccupancyRecord {
+  /// Creates a [LaboratorySlotOccupancyRecord].
+  const LaboratorySlotOccupancyRecord({
     required this.id,
-    required this.name,
+    required this.labCode,
+    required this.labName,
+    required this.recordDate,
+    required this.hourSlot,
     required this.isOccupied,
     required this.updatedAt,
-    this.occupiedByGroup,
-    this.subjectOrReason,
     this.updatedByName,
   });
 
   final String id;
-  final String name;
+  final String labCode;
+  final String labName;
+  final String recordDate;
+  final String hourSlot;
   final bool isOccupied;
-  final String? occupiedByGroup;
-  final String? subjectOrReason;
   final String? updatedByName;
   final DateTime updatedAt;
 
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
-        'name': name,
+        'labCode': labCode,
+        'labName': labName,
+        'recordDate': recordDate,
+        'hourSlot': hourSlot,
         'isOccupied': isOccupied,
-        'occupiedByGroup': occupiedByGroup,
-        'subjectOrReason': subjectOrReason,
         'updatedByName': updatedByName,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
-import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/internet_outage_banner.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/ticket_card_widget.dart';
@@ -11,11 +10,13 @@ import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// View for Social Service Students (`servicio_social`):
-/// - Displays accumulated social service hours registered by UDI workers.
-/// - Allows requesting help from other UDI personnel to solve a problem on a ticket.
+/// Dedicated Tickets menu for Social Service Students (`servicio_social`):
+/// - Allows requesting help from other UDI personnel on an assigned ticket.
 /// - Allows closing assigned tickets by attaching a mandatory photo of the
 ///   finished work.
+///
+/// Hours tracking (`Mis Horas`) and network diagnostics (`Speedtest ESCOM`)
+/// live in their own dedicated modular menus.
 class SocialServiceView extends StatelessWidget {
   /// Creates a [SocialServiceView].
   const SocialServiceView({
@@ -112,10 +113,6 @@ class SocialServiceView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tickets = ticketsViewModel.filteredTickets;
-    final hoursList = ticketsViewModel.socialServiceHours;
-    final totalHours = ticketsViewModel.totalSocialServiceHours;
-    const goalHours = 480.0;
-    final progress = (totalHours / goalHours).clamp(0.0, 1.0);
 
     return RefreshIndicator(
       onRefresh: () => ticketsViewModel.loadDashboardForUser(currentUser),
@@ -123,121 +120,45 @@ class SocialServiceView extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         children: <Widget>[
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
-
-          // 1. Mis Horas de Servicio Social Card
           Card(
             margin: const EdgeInsets.only(bottom: 14),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: <Widget>[
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: <Widget>[
-                      const Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.access_time_filled_rounded,
-                            color: Color(0xFF0D9488),
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Mis Horas de Servicio Social',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0D9488).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${totalHours.toStringAsFixed(1)} / 480 hrs',
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.school_rounded,
+                      color: Color(0xFF0D9488),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Mis Tickets Asignados • ${currentUser.fullName}',
                           style: const TextStyle(
+                            fontSize: 15.5,
                             fontWeight: FontWeight.w800,
-                            color: Color(0xFF0D9488),
-                            fontSize: 12.5,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 8,
-                      backgroundColor: const Color(0xFFE2E8F0),
-                      color: const Color(0xFF0D9488),
-                    ),
-                  ),
-                  if (hoursList.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Últimos registros validados por Trabajadores UDI:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF475569),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    ...hoursList.take(3).map((entry) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: <Widget>[
-                            const Icon(
-                              Icons.verified_outlined,
-                              size: 15,
-                              color: EscomTheme.successGreen,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '+${entry.hours.toStringAsFixed(1)} hrs • ${entry.activityDescription} (Por: ${entry.recordedByName})',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Solicita ayuda a personal de la UDI si requieres apoyo técnico o cierra el ticket con foto obligatoria.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: Color(0xFF64748B),
+                          ),
                         ),
-                      );
-                    }),
-                  ],
-                ],
-              ),
-            ),
-          ),
-
-          // 2. Panel de Tickets Asignados y Solicitud de Ayuda
-          Card(
-            margin: const EdgeInsets.only(bottom: 14),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Tickets Asignados • ${currentUser.fullName}',
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Puedes solicitar ayuda de otro personal de la UDI si requieres apoyo técnico, o cerrar el ticket adjuntando la foto del trabajo terminado.',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
                   ),
                 ],
               ),

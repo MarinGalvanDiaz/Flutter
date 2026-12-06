@@ -188,6 +188,62 @@ class MailtrapService {
     );
   }
 
+  /// Sends an email notification via Mailtrap to both the Jefe de la UDI and the
+  /// Social Service student when the student completes their 480 required hours.
+  Future<List<String>> sendSocialServiceHoursCompletedEmails({
+    required UserRecord student,
+    required double totalHours,
+    String? jefeEmailOverride,
+  }) async {
+    final liveConfig = EnvConfig.load();
+    final jefeEmail = (jefeEmailOverride != null &&
+            jefeEmailOverride.trim().isNotEmpty)
+        ? jefeEmailOverride.trim()
+        : liveConfig.jefeUdiEmail;
+
+    final recipients = <String>{
+      student.email.trim(),
+      jefeEmail,
+    }.where((e) => e.isNotEmpty).toList();
+
+    final subject =
+        '[UDI ESCOM] Servicio Social Concluido (${totalHours.toStringAsFixed(2)} hrs) - ${student.fullName}';
+
+    final htmlBody = '''
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+    <div style="background: #0d9488; color: #ffffff; padding: 20px;">
+      <h2 style="margin: 0;">Unidad de Informática - ESCOM IPN</h2>
+      <p style="margin: 4px 0 0; opacity: 0.92;">Notificación de Término de Horas de Servicio Social</p>
+    </div>
+    <div style="padding: 24px;">
+      <p>Se informa que el alumno de Servicio Social ha completado satisfactoriamente el total requerido de horas en la UDI ESCOM:</p>
+      <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Alumno:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${student.fullName}</td></tr>
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Boleta:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${student.identifier}</td></tr>
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Correo Institucional:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${student.email}</td></tr>
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Total Acumulado:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;"><strong>${totalHours.toStringAsFixed(2)} / 480.00 horas</strong></td></tr>
+      </table>
+      <p style="font-size: 13px; color: #64748b;">Notificación enviada automáticamente al Jefe de la UDI y al Alumno de Servicio Social vía Mailtrap.</p>
+    </div>
+  </div>
+</body>
+</html>
+''';
+
+    await _dispatchEmail(
+      eventType: 'SOCIAL_SERVICE_COMPLETED',
+      recipients: recipients,
+      subject: subject,
+      htmlBody: htmlBody,
+    );
+
+    return recipients;
+  }
+
   Future<void> _dispatchEmail({
     required String eventType,
     required List<String> recipients,

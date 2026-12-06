@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS system_alerts (
     id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     internet_outage_active BOOLEAN NOT NULL DEFAULT FALSE,
     outage_message TEXT NOT NULL DEFAULT 'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+    designated_hours_worker_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
+    designated_hours_worker_name VARCHAR(150),
     updated_by VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -138,7 +140,8 @@ CREATE TABLE IF NOT EXISTS email_logs (
 );
 
 -- ----------------------------------------------------------------------------
--- 6. Registro de Horas de Alumnos de Servicio Social (Registradas por Trabajadores UDI)
+-- 6. Registro de Horas de Alumnos de Servicio Social
+-- Incluye fecha y hora de entrada y salida; solo Jefe UDI y 1 Trabajador designado registran
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS social_service_hours (
     id VARCHAR(64) PRIMARY KEY,
@@ -147,26 +150,34 @@ CREATE TABLE IF NOT EXISTS social_service_hours (
     student_boleta VARCHAR(32) NOT NULL,
     recorded_by_id VARCHAR(64) REFERENCES users(id) ON DELETE SET NULL,
     recorded_by_name VARCHAR(150) NOT NULL,
-    hours NUMERIC(5,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
-    activity_description TEXT NOT NULL,
+    check_in TIMESTAMPTZ NOT NULL,
+    check_out TIMESTAMPTZ NOT NULL,
+    hours NUMERIC(6,2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+    activity_description TEXT NOT NULL DEFAULT '',
     work_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_valid_shift CHECK (check_out > check_in)
 );
 
 CREATE INDEX IF NOT EXISTS idx_ss_hours_student ON social_service_hours(student_id);
 
 -- ----------------------------------------------------------------------------
--- 7. Estado de Ocupación de Laboratorios ESCOM (Registrado por Trabajadores UDI)
+-- 7. Ocupación Dicotómica de Laboratorios por Día y Hora ESCOM (12 Labs x 9 Bloques)
+-- Solo almacena ocupado (TRUE/FALSE), sin información de clase
 -- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS laboratories_status (
-    id VARCHAR(64) PRIMARY KEY,
-    name VARCHAR(120) UNIQUE NOT NULL,
+CREATE TABLE IF NOT EXISTS laboratory_hourly_occupancy (
+    id VARCHAR(128) PRIMARY KEY,
+    lab_code VARCHAR(16) NOT NULL,
+    lab_name VARCHAR(120) NOT NULL,
+    record_date VARCHAR(10) NOT NULL, -- YYYY-MM-DD
+    hour_slot VARCHAR(32) NOT NULL,   -- Bloque de Hora ESCOM (ej. '07:00 - 08:30')
     is_occupied BOOLEAN NOT NULL DEFAULT FALSE,
-    occupied_by_group VARCHAR(120),
-    subject_or_reason VARCHAR(200),
     updated_by_name VARCHAR(150),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (lab_code, record_date, hour_slot)
 );
+
+CREATE INDEX IF NOT EXISTS idx_lab_occ_date ON laboratory_hourly_occupancy(record_date);
 
 -- ----------------------------------------------------------------------------
 -- 6. Trigger para actualizar updated_at automáticamente
