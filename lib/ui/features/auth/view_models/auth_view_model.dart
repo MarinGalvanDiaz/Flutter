@@ -236,6 +236,34 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
+  /// Confirms the 6-digit recovery code and updates the password (RF1).
+  Future<bool> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    notifyListeners();
+
+    try {
+      final msg = await authRepository.confirmPasswordReset(
+        email: email,
+        code: code,
+        newPassword: newPassword,
+      );
+      _infoMessage = msg;
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Toggles between Light and Dark theme modes (RF1 Account Preferences).
   void toggleThemeMode() {
     _themeMode =

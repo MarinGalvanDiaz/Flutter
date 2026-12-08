@@ -280,6 +280,7 @@ class TicketsViewModel extends ChangeNotifier {
         );
         _socialServiceHours = bundle.hours;
       }
+      await syncUserPushNotifications(user);
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
     } finally {
@@ -632,6 +633,16 @@ class TicketsViewModel extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Polls relevant email-backed notifications for [user] and shows local push
+  /// notifications on the device if the user is logged in.
+  Future<int> syncUserPushNotifications(UserModel user) async {
+    try {
+      return await ticketRepository.syncUserPushNotifications(user);
+    } on Object {
+      return 0;
     }
   }
 

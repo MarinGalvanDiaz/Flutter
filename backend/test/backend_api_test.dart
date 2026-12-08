@@ -764,6 +764,102 @@ void main() {
           (approvedWorkerLogin['data'] as Map<String, dynamic>)['token'],
           isNotNull,
         );
+
+        // 4. Notificaciones relevantes para el Jefe loggeado (excluye EMAIL_VERIFICATION y PASSWORD_RESET)
+        final jefeNotifRes = await sendJson(
+          'GET',
+          '/api/v1/notifications',
+          token: jefeToken,
+        );
+        expect(jefeNotifRes['statusCode'], equals(200));
+        final jefeNotifs = ((jefeNotifRes['data']
+                as Map<String, dynamic>)['notifications'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        expect(
+          jefeNotifs.any((n) => n['eventType'] == 'WORKER_APPROVAL_REQUESTED'),
+          isTrue,
+        );
+        expect(
+          jefeNotifs.any(
+            (n) =>
+                n['eventType'] == 'EMAIL_VERIFICATION' ||
+                n['eventType'] == 'PASSWORD_RESET',
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'Recuperación de contraseña: envío de código, validación en /auth/reset-password e inicio de sesión con la nueva clave',
+      () async {
+        final forgotRes = await sendJson(
+          'POST',
+          '/api/v1/auth/forgot-password',
+          body: <String, Object?>{'email': 'aramirez2405@alumno.ipn.mx'},
+        );
+        expect(forgotRes['statusCode'], equals(200), reason: '${forgotRes['data']}');
+
+        final updatedUser =
+            await repository.findUserByEmail('aramirez2405@alumno.ipn.mx');
+        expect(updatedUser?.resetTokenHash, isNotNull);
+        expect(updatedUser?.resetTokenExpiresAt, isNotNull);
+
+        // Código incorrecto debe fallar con 400
+        final badCodeRes = await sendJson(
+          'POST',
+          '/api/v1/auth/reset-password',
+          body: <String, Object?>{
+            'email': 'aramirez2405@alumno.ipn.mx',
+            'code': '000000',
+            'newPassword': 'NuevaClaveSegura#2027',
+          },
+        );
+        expect(badCodeRes['statusCode'], equals(400));
+
+        // Guardamos un código conocido hasheado para validar el endpoint /auth/reset-password
+        const capturedResetCode = '654321';
+        await repository.setPasswordResetToken(
+          userId: updatedUser!.id,
+          resetTokenHash: hasher.hashPassword('udi-reset-$capturedResetCode'),
+          expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 15)),
+        );
+
+        final resetOkRes = await sendJson(
+          'POST',
+          '/api/v1/auth/reset-password',
+          body: <String, Object?>{
+            'email': 'aramirez2405@alumno.ipn.mx',
+            'code': capturedResetCode,
+            'newPassword': 'NuevaClaveSegura#2027',
+          },
+        );
+        expect(resetOkRes['statusCode'], equals(200), reason: '${resetOkRes['data']}');
+        expect(
+          (resetOkRes['data'] as Map<String, dynamic>)['reset'],
+          isTrue,
+        );
+
+        // La contraseña anterior ya no funciona y la nueva sí
+        final oldPassLogin = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'aramirez2405@alumno.ipn.mx',
+            'password': 'EscomUdi2027!',
+          },
+        );
+        expect(oldPassLogin['statusCode'], equals(401));
+
+        final newPassLogin = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'aramirez2405@alumno.ipn.mx',
+            'password': 'NuevaClaveSegura#2027',
+          },
+        );
+        expect(newPassLogin['statusCode'], equals(200));
       },
     );
   });

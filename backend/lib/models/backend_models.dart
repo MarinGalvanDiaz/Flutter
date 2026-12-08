@@ -63,6 +63,8 @@ class UserRecord {
     this.isApproved = true,
     this.verificationCode,
     this.verificationExpiresAt,
+    this.resetTokenHash,
+    this.resetTokenExpiresAt,
     this.activeAssignedTickets = 0,
   });
 
@@ -79,10 +81,12 @@ class UserRecord {
   final bool isApproved;
   final String? verificationCode;
   final DateTime? verificationExpiresAt;
+  final String? resetTokenHash;
+  final DateTime? resetTokenExpiresAt;
   final DateTime createdAt;
   final int activeAssignedTickets;
 
-  /// Converts this user to a safe JSON map (excluding [passwordHash] and [verificationCode]).
+  /// Converts this user to a safe JSON map (excluding [passwordHash], [verificationCode], and [resetTokenHash]).
   Map<String, Object?> toSafeJson() => <String, Object?>{
         'id': id,
         'identifier': identifier,
@@ -113,6 +117,9 @@ class UserRecord {
     String? verificationCode,
     DateTime? verificationExpiresAt,
     bool clearVerificationCode = false,
+    String? resetTokenHash,
+    DateTime? resetTokenExpiresAt,
+    bool clearResetToken = false,
     int? activeAssignedTickets,
   }) {
     return UserRecord(
@@ -133,6 +140,11 @@ class UserRecord {
       verificationExpiresAt: clearVerificationCode
           ? null
           : (verificationExpiresAt ?? this.verificationExpiresAt),
+      resetTokenHash:
+          clearResetToken ? null : (resetTokenHash ?? this.resetTokenHash),
+      resetTokenExpiresAt: clearResetToken
+          ? null
+          : (resetTokenExpiresAt ?? this.resetTokenExpiresAt),
       createdAt: createdAt,
       activeAssignedTickets:
           activeAssignedTickets ?? this.activeAssignedTickets,

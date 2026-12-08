@@ -136,6 +136,19 @@ class AuthRepository {
     await apiClient.requestPasswordReset(email);
   }
 
+  /// Validates the 6-digit recovery code and updates the user's password (RF1).
+  Future<String> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) {
+    return apiClient.confirmPasswordReset(
+      email: email,
+      code: code,
+      newPassword: newPassword,
+    );
+  }
+
   /// Securely logs out and clears the encrypted JWT token (RF1).
   Future<void> logout() async {
     _currentUser = null;

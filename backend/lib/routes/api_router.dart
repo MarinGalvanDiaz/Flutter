@@ -41,6 +41,7 @@ class ApiRouter {
       ..post('/api/v1/auth/verify-email', _handleVerifyEmail)
       ..post('/api/v1/auth/resend-verification', _handleResendVerification)
       ..post('/api/v1/auth/forgot-password', _handleForgotPassword)
+      ..post('/api/v1/auth/reset-password', _handleResetPassword)
       ..get('/api/v1/auth/me', _handleGetMe)
       ..put('/api/v1/auth/profile', _handleUpdateProfile)
       ..delete('/api/v1/auth/profile', _handleDeleteOwnProfile)
@@ -81,6 +82,7 @@ class ApiRouter {
       )
       ..get('/api/v1/laboratories/occupancy', _handleGetLaboratoryOccupancy)
       ..put('/api/v1/laboratories/occupancy', _handleSetLaboratoryOccupancy)
+      ..get('/api/v1/notifications', _handleListUserNotifications)
       ..get('/api/v1/emails/logs', _handleListEmailLogs);
 
     return const Pipeline()
@@ -534,8 +536,8 @@ class ApiRouter {
 
   Future<Response> _handleForgotPassword(Request request) async {
     final body = await _readJsonBody(request);
-    final email = (body['email'] as String? ?? '').trim();
-    if (email.isEmpty) {
+    final email = (body['email'] as String? ?? '').trim().toLowerCase();
+    if (email.isEmpty || !email.contains('@')) {
       return _jsonResponse(400, <String, Object?>{
         'error': 'Correo requerido',
         'message': 'Proporciona tu correo institucional para recuperar acceso.',
@@ -544,9 +546,14 @@ class ApiRouter {
 
     final user = await repository.findUserByEmail(email);
     if (user != null) {
-      final resetCode =
-          ((DateTime.now().millisecondsSinceEpoch % 900000) + 100000)
-              .toString();
+      final resetCode = _generateSixDigitCode();
+      final resetHash = passwordHasher.hashPassword('udi-reset-$resetCode');
+      final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 15));
+      await repository.setPasswordResetToken(
+        userId: user.id,
+        resetTokenHash: resetHash,
+        expiresAt: expiresAt,
+      );
       await mailtrapService.sendPasswordResetEmail(
         email: user.email,
         fullName: user.fullName,
@@ -557,6 +564,60 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{
       'message':
           'Si el correo existe en el padrón de la ESCOM, se ha enviado un código de recuperación vía Mailtrap.',
+    });
+  }
+
+  Future<Response> _handleResetPassword(Request request) async {
+    final body = await _readJsonBody(request);
+    final email = (body['email'] as String? ?? '').trim().toLowerCase();
+    final code = (body['code'] as String? ?? '').trim();
+    final newPassword = body['newPassword'] as String? ?? '';
+
+    if (email.isEmpty || code.length < 6 || newPassword.length < 8) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Datos inválidos',
+        'message':
+            'Ingresa tu correo, el código de 6 dígitos y una nueva contraseña de al menos 8 caracteres.',
+      });
+    }
+
+    final user = await repository.findUserByEmail(email);
+    if (user == null || user.resetTokenHash == null) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'RESET_CODE_INVALID',
+        'message': 'El código de recuperación es incorrecto o no fue solicitado.',
+      });
+    }
+
+    if (user.resetTokenExpiresAt != null &&
+        DateTime.now().toUtc().isAfter(user.resetTokenExpiresAt!)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'RESET_CODE_EXPIRED',
+        'message':
+            'El código de recuperación ha expirado. Solicita uno nuevo.',
+      });
+    }
+
+    if (!passwordHasher.verifyPassword(
+      'udi-reset-$code',
+      user.resetTokenHash!,
+    )) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'RESET_CODE_INVALID',
+        'message': 'El código de recuperación ingresado es incorrecto.',
+      });
+    }
+
+    final newHash = passwordHasher.hashPassword(newPassword);
+    await repository.completePasswordReset(
+      userId: user.id,
+      newPasswordHash: newHash,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'reset': true,
+      'message':
+          'Tu contraseña ha sido actualizada correctamente. Ya puedes iniciar sesión.',
     });
   }
 
@@ -1147,6 +1208,79 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{
       'ticket': closedTicket.toJson(),
       'mailtrapNotified': notifiedRecipients,
+    });
+  }
+
+  static const Set<String> _relevantPushEventTypes = <String>{
+    'REPORT_CREATED',
+    'REPORT_CLOSED',
+    'SOCIAL_SERVICE_COMPLETED',
+    'WORKER_APPROVAL_REQUESTED',
+    'WORKER_APPROVED',
+  };
+
+  ({String title, String body}) _formatPushNotification(EmailLogRecord log) {
+    final cleanSubject = log.subject.replaceFirst('[UDI ESCOM] ', '').trim();
+    switch (log.eventType) {
+      case 'REPORT_CREATED':
+        return (
+          title: 'Nuevo reporte UDI ESCOM',
+          body: cleanSubject,
+        );
+      case 'REPORT_CLOSED':
+        return (
+          title: 'Reporte cerrado con evidencia',
+          body: cleanSubject,
+        );
+      case 'SOCIAL_SERVICE_COMPLETED':
+        return (
+          title: '¡480 horas de Servicio Social concluidas!',
+          body: cleanSubject,
+        );
+      case 'WORKER_APPROVAL_REQUESTED':
+        return (
+          title: 'Trabajador UDI pendiente de aprobación',
+          body: cleanSubject,
+        );
+      case 'WORKER_APPROVED':
+        return (
+          title: 'Cuenta de Trabajador UDI aprobada',
+          body: cleanSubject,
+        );
+      default:
+        return (
+          title: 'Notificación UDI ESCOM',
+          body: cleanSubject,
+        );
+    }
+  }
+
+  Future<Response> _handleListUserNotifications(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+
+    final userEmail = claims.email.trim().toLowerCase();
+    final logs = await repository.listEmailLogs();
+
+    final relevant = logs.where((log) {
+      if (!_relevantPushEventTypes.contains(log.eventType)) {
+        return false;
+      }
+      return log.recipients.any((r) => r.trim().toLowerCase() == userEmail);
+    }).take(30).map((log) {
+      final formatted = _formatPushNotification(log);
+      return <String, Object?>{
+        'id': log.id,
+        'eventType': log.eventType,
+        'ticketId': log.ticketId,
+        'title': formatted.title,
+        'body': formatted.body,
+        'sentAt': log.sentAt.toUtc().toIso8601String(),
+      };
+    }).toList();
+
+    return _jsonResponse(200, <String, Object?>{
+      'notifications': relevant,
     });
   }
 

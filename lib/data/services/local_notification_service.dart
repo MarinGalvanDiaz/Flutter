@@ -24,6 +24,19 @@ class LocalNotificationService {
         iOS: iosSettings,
       );
       await _plugin.initialize(settings);
+
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await androidImpl?.requestNotificationsPermission();
+
+      final iosImpl = _plugin.resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>();
+      await iosImpl?.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
       _initialized = true;
     } on Object {
       // Gracefully ignore in headless unit test runner.

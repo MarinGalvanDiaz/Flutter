@@ -35,6 +35,39 @@ class _BackendClientError implements Exception {
   String toString() => message;
 }
 
+/// Represents a relevant email-backed push notification for a logged-in user.
+class UserPushNotification {
+  /// Creates a [UserPushNotification].
+  const UserPushNotification({
+    required this.id,
+    required this.eventType,
+    required this.title,
+    required this.body,
+    required this.sentAt,
+    this.ticketId,
+  });
+
+  final String id;
+  final String eventType;
+  final String title;
+  final String body;
+  final String? ticketId;
+  final DateTime sentAt;
+
+  /// Deserializes a [UserPushNotification] from JSON.
+  factory UserPushNotification.fromJson(Map<String, dynamic> json) {
+    return UserPushNotification(
+      id: (json['id'] ?? '').toString(),
+      eventType: json['eventType'] as String? ?? '',
+      title: json['title'] as String? ?? 'Notificación UDI ESCOM',
+      body: json['body'] as String? ?? '',
+      ticketId: json['ticketId'] as String?,
+      sentAt: DateTime.tryParse(json['sentAt'] as String? ?? '') ??
+          DateTime.now().toUtc(),
+    );
+  }
+}
+
 /// Represents a logged Mailtrap email notification for visual verification.
 class MailtrapDispatchSummary {
   /// Creates a [MailtrapDispatchSummary].
@@ -75,6 +108,7 @@ class ApiClientService {
   final Map<String, UserModel> _localUsers = <String, UserModel>{};
   final Map<String, String> _localPasswordHashes = <String, String>{};
   final Map<String, String> _localVerificationCodes = <String, String>{};
+  final Map<String, String> _localResetCodes = <String, String>{};
   final Map<String, TicketModel> _localTickets = <String, TicketModel>{};
   final List<MailtrapDispatchSummary> _mailtrapLogs =
       <MailtrapDispatchSummary>[];
@@ -97,6 +131,18 @@ class ApiClientService {
     for (final u in _localUsers.values) {
       if (u.email.toLowerCase() == normalized) {
         return _localVerificationCodes[u.id];
+      }
+    }
+    return null;
+  }
+
+  /// Exposes the local-mirror 6-digit password reset code for automated offline tests.
+  @visibleForTesting
+  String? debugResetCodeForEmail(String email) {
+    final normalized = email.trim().toLowerCase();
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalized) {
+        return _localResetCodes[u.id];
       }
     }
     return null;
@@ -653,29 +699,184 @@ class ApiClientService {
 
   /// Triggers a password recovery email via Mailtrap (RF1).
   Future<void> requestPasswordReset(String email) async {
+    final normalized = email.trim().toLowerCase();
     try {
-      await _httpClient
+      final response = await _httpClient
           .post(
             Uri.parse('${AppEnv.apiBaseUrl}/auth/forgot-password'),
             headers: const <String, String>{
               'Content-Type': 'application/json; charset=utf-8',
             },
-            body: jsonEncode(<String, String>{'email': email.trim()}),
+            body: jsonEncode(<String, String>{'email': normalized}),
           )
-          .timeout(const Duration(milliseconds: 1200));
+          .timeout(const Duration(milliseconds: 2000));
+      if (response.statusCode == 400) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ?? 'Ingresa un correo electrónico válido.',
+        );
+      }
+      if (response.statusCode == 200) {
+        _mailtrapLogs.insert(
+          0,
+          MailtrapDispatchSummary(
+            eventType: 'PASSWORD_RESET',
+            recipients: <String>[normalized],
+            subject: '[UDI ESCOM] Código de Recuperación de Contraseña',
+            timestamp: DateTime.now(),
+          ),
+        );
+        return;
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
     } on Object {
-      // Log locally in Mailtrap summary.
+      // Fallback to local mirror below.
+    }
+
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalized) {
+        _localResetCodes[u.id] = _generateLocalSixDigitCode();
+        break;
+      }
     }
 
     _mailtrapLogs.insert(
       0,
       MailtrapDispatchSummary(
         eventType: 'PASSWORD_RESET',
-        recipients: <String>[email.trim()],
+        recipients: <String>[normalized],
         subject: '[UDI ESCOM] Código de Recuperación de Contraseña',
         timestamp: DateTime.now(),
       ),
     );
+  }
+
+  /// Validates the 6-digit reset code and updates the user's password (RF1).
+  Future<String> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    final normalized = email.trim().toLowerCase();
+    final cleanCode = code.trim();
+
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/auth/reset-password'),
+            headers: const <String, String>{
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode(<String, String>{
+              'email': normalized,
+              'code': cleanCode,
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 2200));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['message'] as String? ??
+            'Contraseña actualizada correctamente. Ya puedes iniciar sesión.';
+      } else if (response.statusCode == 400 || response.statusCode == 404) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'El código de recuperación es incorrecto o expiró.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Fallback to local mirror below.
+    }
+
+    UserModel? matched;
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalized) {
+        matched = u;
+        break;
+      }
+    }
+    if (matched == null || _localResetCodes[matched.id] != cleanCode) {
+      throw Exception('El código de recuperación ingresado es incorrecto.');
+    }
+
+    _localPasswordHashes[matched.id] =
+        secureStorage.hashPasswordWithBcrypt(newPassword);
+    _localResetCodes.remove(matched.id);
+    return 'Tu contraseña ha sido actualizada correctamente. Ya puedes iniciar sesión.';
+  }
+
+  static const Set<String> _relevantPushEventTypes = <String>{
+    'REPORT_CREATED',
+    'REPORT_CLOSED',
+    'SOCIAL_SERVICE_COMPLETED',
+    'WORKER_APPROVAL_REQUESTED',
+    'WORKER_APPROVED',
+  };
+
+  /// Fetches relevant email-backed notifications addressed to [userEmail],
+  /// excluding email verification and password reset emails.
+  Future<List<UserPushNotification>> fetchRelevantNotifications({
+    required String userEmail,
+  }) async {
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/notifications'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['notifications'] as List<dynamic>? ?? const <dynamic>[])
+            .cast<Map<String, dynamic>>()
+            .map(UserPushNotification.fromJson)
+            .toList();
+      }
+    } on Object {
+      // Fallback to local mirror logs below.
+    }
+
+    final normalized = userEmail.trim().toLowerCase();
+    final results = <UserPushNotification>[];
+    for (final log in _mailtrapLogs) {
+      if (!_relevantPushEventTypes.contains(log.eventType)) continue;
+      if (!log.recipients.any((r) => r.trim().toLowerCase() == normalized)) {
+        continue;
+      }
+      final cleanSubject =
+          log.subject.replaceFirst('[UDI ESCOM] ', '').trim();
+      String title;
+      switch (log.eventType) {
+        case 'REPORT_CREATED':
+          title = 'Nuevo reporte UDI ESCOM';
+        case 'REPORT_CLOSED':
+          title = 'Reporte cerrado con evidencia';
+        case 'SOCIAL_SERVICE_COMPLETED':
+          title = '¡480 horas de Servicio Social concluidas!';
+        case 'WORKER_APPROVAL_REQUESTED':
+          title = 'Trabajador UDI pendiente de aprobación';
+        case 'WORKER_APPROVED':
+          title = 'Cuenta de Trabajador UDI aprobada';
+        default:
+          title = 'Notificación UDI ESCOM';
+      }
+      results.add(
+        UserPushNotification(
+          id: 'local_${log.eventType}_${log.timestamp.microsecondsSinceEpoch}',
+          eventType: log.eventType,
+          title: title,
+          body: cleanSubject,
+          sentAt: log.timestamp,
+        ),
+      );
+    }
+    return results;
   }
 
   /// Updates the authenticated user's profile and optional BCrypt password (RF1).

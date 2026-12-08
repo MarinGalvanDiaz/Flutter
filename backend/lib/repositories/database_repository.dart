@@ -62,6 +62,19 @@ abstract class DatabaseRepository {
   /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
   Future<UserRecord?> approveWorker(String userId);
 
+  /// Stores a hashed 6-digit password reset token with expiration.
+  Future<void> setPasswordResetToken({
+    required String userId,
+    required String resetTokenHash,
+    required DateTime expiresAt,
+  });
+
+  /// Updates the user's password hash and clears the reset token.
+  Future<UserRecord?> completePasswordReset({
+    required String userId,
+    required String newPasswordHash,
+  });
+
   /// Updates profile attributes for an existing user (RF1).
   Future<UserRecord?> updateUserProfile({
     required String userId,
@@ -705,6 +718,50 @@ class PostgresDatabaseRepository implements DatabaseRepository {
   }
 
   @override
+  Future<void> setPasswordResetToken({
+    required String userId,
+    required String resetTokenHash,
+    required DateTime expiresAt,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET reset_token_hash = @hash,
+          reset_token_expires_at = @expiresAt,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': userId,
+        'hash': resetTokenHash,
+        'expiresAt': expiresAt.toUtc(),
+      },
+    );
+  }
+
+  @override
+  Future<UserRecord?> completePasswordReset({
+    required String userId,
+    required String newPasswordHash,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET password_hash = @passwordHash,
+          reset_token_hash = NULL,
+          reset_token_expires_at = NULL,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': userId,
+        'passwordHash': newPasswordHash,
+      },
+    );
+    return findUserById(userId);
+  }
+
+  @override
   Future<UserRecord?> setVerificationCode({
     required String userId,
     required String verificationCode,
@@ -1307,6 +1364,9 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       verificationCode: u['verification_code'] as String?,
       verificationExpiresAt:
           (u['verification_expires_at'] as DateTime?)?.toUtc(),
+      resetTokenHash: u['reset_token_hash'] as String?,
+      resetTokenExpiresAt:
+          (u['reset_token_expires_at'] as DateTime?)?.toUtc(),
       createdAt: (u['created_at'] as DateTime?)?.toUtc() ??
           DateTime.now().toUtc(),
       activeAssignedTickets: activeCount,
@@ -2048,6 +2108,35 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       return null;
     }
     final updated = existing.copyWith(isApproved: true);
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<void> setPasswordResetToken({
+    required String userId,
+    required String resetTokenHash,
+    required DateTime expiresAt,
+  }) async {
+    final existing = _usersById[userId];
+    if (existing == null) return;
+    _usersById[userId] = existing.copyWith(
+      resetTokenHash: resetTokenHash,
+      resetTokenExpiresAt: expiresAt.toUtc(),
+    );
+  }
+
+  @override
+  Future<UserRecord?> completePasswordReset({
+    required String userId,
+    required String newPasswordHash,
+  }) async {
+    final existing = _usersById[userId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      passwordHash: newPasswordHash,
+      clearResetToken: true,
+    );
     _usersById[userId] = updated;
     return _withLiveTicketCount(updated);
   }

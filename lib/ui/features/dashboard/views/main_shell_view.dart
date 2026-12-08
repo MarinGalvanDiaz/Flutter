@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
@@ -65,6 +66,7 @@ class MainShellView extends StatefulWidget {
 class _MainShellViewState extends State<MainShellView> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String? _selectedModuleId;
+  Timer? _notificationPollTimer;
 
   @override
   void initState() {
@@ -75,6 +77,21 @@ class _MainShellViewState extends State<MainShellView> {
         widget.ticketsViewModel.loadDashboardForUser(user);
       });
     }
+    _notificationPollTimer = Timer.periodic(
+      const Duration(seconds: 12),
+      (_) {
+        final activeUser = widget.authViewModel.currentUser;
+        if (activeUser != null) {
+          widget.ticketsViewModel.syncUserPushNotifications(activeUser);
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _notificationPollTimer?.cancel();
+    super.dispose();
   }
 
   void _selectModule(String moduleId) {

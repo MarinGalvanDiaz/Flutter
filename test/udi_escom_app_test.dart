@@ -455,6 +455,67 @@ void main() {
       },
     );
 
+    test(
+      'Recuperación de contraseña (código + nueva clave) y filtrado de notificaciones relevantes',
+      () async {
+        // 1. Solicitar código de recuperación y cambiar contraseña
+        final sent = await authViewModel.sendPasswordReset(
+          'aramirez2405@alumno.ipn.mx',
+        );
+        expect(sent, isTrue);
+
+        final resetCode =
+            apiClient.debugResetCodeForEmail('aramirez2405@alumno.ipn.mx');
+        expect(resetCode, isNotNull);
+
+        final badReset = await authViewModel.confirmPasswordReset(
+          email: 'aramirez2405@alumno.ipn.mx',
+          code: '000000',
+          newPassword: 'NuevaClaveSegura#2027',
+        );
+        expect(badReset, isFalse);
+
+        final okReset = await authViewModel.confirmPasswordReset(
+          email: 'aramirez2405@alumno.ipn.mx',
+          code: resetCode!,
+          newPassword: 'NuevaClaveSegura#2027',
+        );
+        expect(okReset, isTrue);
+
+        // Inicia sesión con la nueva contraseña
+        final loginNew = await authViewModel.login(
+          emailOrIdentifier: 'aramirez2405@alumno.ipn.mx',
+          password: 'NuevaClaveSegura#2027',
+        );
+        expect(loginNew, isTrue);
+
+        // 2. Notificaciones relevantes: incluye REPORT_CREATED, excluye EMAIL_VERIFICATION / PASSWORD_RESET
+        final alumno = authViewModel.currentUser!;
+        await ticketsViewModel.createReport(
+          creator: alumno,
+          type: TicketType.perdidaCorreo,
+          title: 'Correo',
+          description: 'Solicitud de correo',
+        );
+
+        final relevantForAlumno = await apiClient.fetchRelevantNotifications(
+          userEmail: alumno.email,
+        );
+        expect(
+          relevantForAlumno.any((n) => n.eventType == 'REPORT_CREATED'),
+          isTrue,
+        );
+        expect(
+          relevantForAlumno.any(
+            (n) =>
+                n.eventType == 'EMAIL_VERIFICATION' ||
+                n.eventType == 'PASSWORD_RESET',
+          ),
+          isFalse,
+        );
+      },
+    );
+
     testWidgets(
       'Pocket UDI UI: contenido principal visible arriba y barra flotante anclada abajo en los 4 roles',
       (WidgetTester tester) async {

@@ -1,3 +1,5 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../domain/models/pending_report_model.dart';
 import '../../domain/models/system_alert_model.dart';
 import '../../domain/models/ticket_model.dart';
@@ -245,6 +247,50 @@ class TicketRepository {
     await apiClient.deleteTicket(ticketId);
     await localDatabase.removeCachedTicket(ticketId);
     await localDatabase.removePendingOfflineReport(ticketId);
+  }
+
+  /// Polls relevant email-backed notifications for [currentUser] and dispatches
+  /// native local push notifications for unseen items (excluding email verification
+  /// and password reset codes).
+  Future<int> syncUserPushNotifications(UserModel currentUser) async {
+    if (!connectivityService.isOnline) return 0;
+
+    final notifications = await apiClient.fetchRelevantNotifications(
+      userEmail: currentUser.email,
+    );
+    if (notifications.isEmpty) return 0;
+
+    final prefs = await SharedPreferences.getInstance();
+    final seenKey = 'udi_seen_notif_ids_${currentUser.id}';
+    final baselineKey = 'udi_notif_baseline_${currentUser.id}';
+    final seenIds = (prefs.getStringList(seenKey) ?? const <String>[]).toSet();
+    final hasBaseline = prefs.getBool(baselineKey) ?? false;
+    final cutoff = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+
+    var pushedCount = 0;
+    for (final notif in notifications.reversed) {
+      if (seenIds.contains(notif.id)) continue;
+      seenIds.add(notif.id);
+
+      // On first login on a device, skip showing old historical notifications
+      // older than 2 minutes, while still pushing fresh/live ones.
+      if (!hasBaseline && notif.sentAt.toUtc().isBefore(cutoff)) {
+        continue;
+      }
+
+      await notificationService.showNotification(
+        title: notif.title,
+        body: notif.body,
+      );
+      pushedCount++;
+    }
+
+    final trimmedSeen = seenIds.length > 100
+        ? seenIds.skip(seenIds.length - 100).toList()
+        : seenIds.toList();
+    await prefs.setStringList(seenKey, trimmedSeen);
+    await prefs.setBool(baselineKey, true);
+    return pushedCount;
   }
 
   /// Lists active UDI workers with their current active ticket counts.
