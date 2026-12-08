@@ -10,7 +10,10 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ----------------------------------------------------------------------------
 -- 1. Tabla de Usuarios (Roles: jefe_udi, trabajador_udi, servicio_social, alumno)
--- Las contraseñas se almacenan exclusivamente con hash BCrypt (cost >= 12)
+-- Las contraseñas se almacenan exclusivamente con hash BCrypt (cost >= 12).
+-- NOTA: El rol 'jefe_udi' se administra exclusivamente de forma directa en BD.
+-- Los usuarios registrados por app requieren verificar correo (email_verified)
+-- y los 'trabajador_udi' requieren además aprobación del Jefe UDI (is_approved).
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
     id VARCHAR(64) PRIMARY KEY,
@@ -24,6 +27,10 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_url TEXT,
     phone VARCHAR(30),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    is_approved BOOLEAN NOT NULL DEFAULT TRUE,
+    verification_code VARCHAR(16),
+    verification_expires_at TIMESTAMPTZ,
     reset_token_hash VARCHAR(255),
     reset_token_expires_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

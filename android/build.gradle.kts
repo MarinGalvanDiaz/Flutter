@@ -7,16 +7,15 @@ allprojects {
     }
 }
 
-// Ubicamos TODOS los directorios de compilación de Gradle (incluyendo :app y plugins)
-// fuera de OneDrive en %LOCALAPPDATA%\Temp para evitar por completo bloqueos de
-// archivos de OneDrive (AccessDeniedException en mergeDebugResources / javac).
-val externalBuildRoot = java.io.File(System.getProperty("java.io.tmpdir"), "udi_escom_gradle_build")
-val workspaceFlutterApkDir = rootProject.projectDir.resolve("../build/app/outputs/flutter-apk")
-
-rootProject.layout.buildDirectory.set(externalBuildRoot)
+val newBuildDir: Directory =
+    rootProject.layout.buildDirectory
+        .dir("../../build")
+        .get()
+rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
-    project.layout.buildDirectory.set(java.io.File(externalBuildRoot, project.name))
+    val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
+    project.layout.buildDirectory.value(newSubprojectBuildDir)
 
     tasks.withType<JavaCompile>().configureEach {
         options.compilerArgs.add("-Xlint:-options")
@@ -36,6 +35,5 @@ subprojects {
 }
 
 tasks.register<Delete>("clean") {
-    delete(externalBuildRoot)
-    delete(workspaceFlutterApkDir)
+    delete(rootProject.layout.buildDirectory)
 }

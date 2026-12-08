@@ -6,17 +6,17 @@ import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/internet_outage_banner.dart';
 import '../../../core/widgets/offline_sync_banner.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/ticket_card_widget.dart';
 import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Dedicated Tickets menu for the Jefe de la UDI (`jefe_udi`):
-/// - Metrics summary (Abiertos, Asignados, Cerrados).
-/// - "Mandar Pendientes a los Elementos" auto-assignment (Least Active Workload).
-/// - Manual worker assignment & Social Service assignment (with name search).
-/// - Real-time search, status/category filters, and ticket closure with photo.
+/// Pocket UDI Jefe de la UDI views matching:
+/// - Figma Frame `07 · Inicio · Jefe de la UDI` when [isHomeOverview] is `true`
+/// - Figma Frame `08 · Todos los tickets` when [isHomeOverview] is `false`
+/// - Figma Frame `09 · Asignar ticket` in the interactive assignment sheet
 class JefeDashboardView extends StatelessWidget {
   /// Creates a [JefeDashboardView].
   const JefeDashboardView({
@@ -24,205 +24,306 @@ class JefeDashboardView extends StatelessWidget {
     required this.currentUser,
     required this.ticketsViewModel,
     required this.photoService,
+    this.isHomeOverview = true,
+    this.headerTrailing,
+    this.onBackToHome,
+    this.onOpenModule,
   });
 
   final UserModel currentUser;
   final TicketsViewModel ticketsViewModel;
   final HardwarePhotoService photoService;
+  final bool isHomeOverview;
+  final Widget? headerTrailing;
+  final VoidCallback? onBackToHome;
+  final ValueChanged<String>? onOpenModule;
 
-  Future<void> _showManualWorkerAssignSheet(
-    BuildContext context,
-    TicketModel ticket,
-  ) async {
-    final workers = ticketsViewModel.workers;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'Asignar Ticket ${ticket.folio} a Trabajador UDI',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Selecciona manualmente al elemento de la UDI o usa el botón de auto-asignación por menor carga:',
-                style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-              ),
-              const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView(
-                  shrinkWrap: true,
-                  children: workers.map((worker) {
-                    return ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: EscomTheme.escomBlue,
-                        child: Icon(
-                          Icons.engineering_rounded,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ),
-                      title: Text(
-                        worker.fullName,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(worker.email),
-                      trailing: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: EscomTheme.escomBlue.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          '${worker.activeAssignedTickets} activos',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                            color: EscomTheme.escomBlue,
-                          ),
-                        ),
-                      ),
-                      onTap: () async {
-                        Navigator.of(ctx).pop();
-                        await ticketsViewModel.assignToWorker(
-                          ticketId: ticket.id,
-                          workerId: worker.id,
-                        );
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  String _shortGreetingName() {
+    final trimmed = currentUser.fullName.trim();
+    final parts = trimmed.split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts.first.endsWith('.')) {
+      return '${parts[0]} ${parts[1]}';
+    }
+    return parts.isNotEmpty ? parts.first : trimmed;
   }
 
-  Future<void> _showAssignSocialServiceSheet(
+  /// Figma Frame `09 · Asignar ticket` bottom sheet supporting both
+  /// `Trabajadores` and `Servicio social`.
+  Future<void> _showPocketAssignSheet(
     BuildContext context,
-    TicketModel ticket,
-  ) async {
-    String localQuery = '';
+    TicketModel ticket, {
+    bool startOnSocialService = false,
+  }) async {
+    bool assignToSocial = startOnSocialService;
+    String? chosenUserId;
+    String searchQuery = '';
+    final noteCtrl = TextEditingController();
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            final q = localQuery.trim().toLowerCase();
-            final students = ticketsViewModel.socialServiceStudents.where((s) {
-              if (q.isEmpty) return true;
-              return s.fullName.toLowerCase().contains(q) ||
-                  s.identifier.toLowerCase().contains(q) ||
-                  s.email.toLowerCase().contains(q);
-            }).toList();
+            final q = searchQuery.trim().toLowerCase();
+            final candidates = assignToSocial
+                ? ticketsViewModel.socialServiceStudents.where((s) {
+                    if (q.isEmpty) return true;
+                    return s.fullName.toLowerCase().contains(q) ||
+                        s.identifier.toLowerCase().contains(q);
+                  }).toList()
+                : ticketsViewModel.workers.where((w) {
+                    if (q.isEmpty) return true;
+                    return w.fullName.toLowerCase().contains(q) ||
+                        w.email.toLowerCase().contains(q);
+                  }).toList();
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            if (chosenUserId == null && candidates.isNotEmpty) {
+              chosenUserId = candidates.first.id;
+            }
+
+            final folio = ticket.folio.startsWith('#')
+                ? ticket.folio
+                : '#${ticket.folio}';
+
+            return Container(
+              decoration: const BoxDecoration(
+                color: EscomTheme.canvasGray,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(
-                    'Asignar ${ticket.folio} a Servicio Social',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
+              padding: EdgeInsets.only(
+                left: 24,
+                right: 24,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    PocketScreenHeader(
+                      title: 'Asignar ticket',
+                      subtitle:
+                          '$folio · ${ticket.laboratory ?? ticket.type.label}',
+                      onBack: () => Navigator.of(ctx).pop(),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Busca por nombre o boleta al alumno de servicio social:',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    onChanged: (val) => setSheetState(() => localQuery = val),
-                    decoration: const InputDecoration(
-                      hintText: 'Buscar alumno de servicio social por nombre...',
-                      prefixIcon: Icon(Icons.person_search_rounded),
+
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  ticket.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    color: EscomTheme.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  'Prioridad alta · ${ticket.equipmentCode ?? ticket.createdByName}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    color: EscomTheme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const PocketMascotImage(width: 68, height: 86),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (students.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 18),
-                      child: Text(
-                        'No se encontraron alumnos de servicio social con ese nombre.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Color(0xFF64748B)),
+                    const SizedBox(height: 18),
+
+                    const Text(
+                      'Selecciona un responsable',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: EscomTheme.escomBlue,
                       ),
-                    )
-                  else
+                    ),
+                    const SizedBox(height: 12),
+
+                    Row(
+                      children: <Widget>[
+                        PocketFilterPill(
+                          label: 'Trabajadores',
+                          selected: !assignToSocial,
+                          unselectedSoftBlue: true,
+                          onTap: () {
+                            setSheetState(() {
+                              assignToSocial = false;
+                              chosenUserId = ticketsViewModel.workers.isNotEmpty
+                                  ? ticketsViewModel.workers.first.id
+                                  : null;
+                            });
+                          },
+                        ),
+                        const SizedBox(width: 10),
+                        PocketFilterPill(
+                          label: 'Servicio social',
+                          selected: assignToSocial,
+                          unselectedSoftBlue: true,
+                          onTap: () {
+                            setSheetState(() {
+                              assignToSocial = true;
+                              chosenUserId = ticketsViewModel
+                                      .socialServiceStudents.isNotEmpty
+                                  ? ticketsViewModel
+                                      .socialServiceStudents.first.id
+                                  : null;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    if (assignToSocial) ...<Widget>[
+                      TextField(
+                        onChanged: (val) =>
+                            setSheetState(() => searchQuery = val),
+                        decoration: const InputDecoration(
+                          hintText: 'Buscar alumno por nombre o boleta…',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 300),
-                      child: ListView.separated(
+                      constraints: const BoxConstraints(maxHeight: 240),
+                      child: ListView.builder(
                         shrinkWrap: true,
-                        itemCount: students.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemCount: candidates.length,
                         itemBuilder: (_, idx) {
-                          final student = students[idx];
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const CircleAvatar(
-                              backgroundColor: Color(0xFF0D9488),
-                              child: Icon(
-                                Icons.school_rounded,
-                                color: Colors.white,
-                                size: 20,
+                          final person = candidates[idx];
+                          final selected = person.id == chosenUserId;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Material(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(15),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(15),
+                                onTap: () => setSheetState(
+                                  () => chosenUserId = person.id,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(15),
+                                    border: selected
+                                        ? Border.all(
+                                            color: EscomTheme.escomCyan,
+                                            width: 2,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      const PocketPngIcon(
+                                        assetPath: 'assets/icons/user_navy.png',
+                                        fallbackIcon:
+                                            Icons.person_outline_rounded,
+                                        size: 24,
+                                      ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: <Widget>[
+                                            Text(
+                                              person.fullName,
+                                              style: const TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w700,
+                                                color: EscomTheme.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '${assignToSocial ? "Servicio social" : "Trabajador UDI"} · ${person.activeAssignedTickets} tickets activos',
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                color: EscomTheme.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (selected)
+                                        const PocketPillBadge(
+                                          label: 'Elegido',
+                                          backgroundColor: EscomTheme.softBlue,
+                                          textColor: EscomTheme.escomCyan,
+                                        ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                            title: Text(
-                              student.fullName,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Text('Boleta: ${student.identifier}'),
-                            trailing: Text(
-                              '${student.activeAssignedTickets} activos',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0D9488),
-                              ),
-                            ),
-                            onTap: () async {
-                              Navigator.of(ctx).pop();
-                              await ticketsViewModel.assignToSocialService(
-                                ticketId: ticket.id,
-                                socialServiceUserId: student.id,
-                              );
-                            },
                           );
                         },
                       ),
                     ),
-                ],
+
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Nota para el responsable (opcional)',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: EscomTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Revisar conexión eléctrica del equipo.',
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    ElevatedButton(
+                      onPressed: chosenUserId == null
+                          ? null
+                          : () async {
+                              final targetId = chosenUserId!;
+                              Navigator.of(ctx).pop();
+                              if (assignToSocial) {
+                                await ticketsViewModel.assignToSocialService(
+                                  ticketId: ticket.id,
+                                  socialServiceUserId: targetId,
+                                );
+                              } else {
+                                await ticketsViewModel.assignToWorker(
+                                  ticketId: ticket.id,
+                                  workerId: targetId,
+                                );
+                              }
+                            },
+                      child: const Text('Confirmar asignación'),
+                    ),
+                  ],
+                ),
               ),
             );
           },
@@ -235,9 +336,7 @@ class JefeDashboardView extends StatelessWidget {
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (_) => CloseTicketModal(
         ticket: ticket,
         closer: currentUser,
@@ -247,172 +346,292 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
+  void _openTicketDetail(BuildContext context, TicketModel ticket) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TicketDetailView(
+          ticketId: ticket.id,
+          currentUser: currentUser,
+          ticketsViewModel: ticketsViewModel,
+          photoService: photoService,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tickets = ticketsViewModel.filteredTickets;
+    if (!isHomeOverview) {
+      return _buildAllTicketsTab(context);
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pendingTickets = ticketsViewModel.allTickets
+        .where((t) => !t.status.isClosed)
+        .take(4)
+        .toList();
 
     return RefreshIndicator(
       onRefresh: () => ticketsViewModel.loadDashboardForUser(currentUser),
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
         children: <Widget>[
-          InternetOutageBanner(alert: ticketsViewModel.systemAlert),
-          OfflineSyncBanner(
-            isOnline: ticketsViewModel.isOnline,
-            pendingOfflineCount: ticketsViewModel.pendingOfflineReports.length,
-            isSyncing: ticketsViewModel.isSyncingOffline,
-            onSyncNow: () =>
-                ticketsViewModel.syncOfflineReportsNow(currentUser),
-            onToggleSimulatedOffline:
-                ticketsViewModel.toggleSimulatedOfflineMode,
+          PocketScreenHeader(
+            title: 'Hola, ${_shortGreetingName()}',
+            subtitle: 'Jefe de la UDI',
+            trailing: headerTrailing,
           ),
 
-          // 1. Metrics Row
+          InternetOutageBanner(alert: ticketsViewModel.systemAlert),
+
+          if (ticketsViewModel.pendingWorkerApprovals.isNotEmpty) ...<Widget>[
+            Material(
+              color: EscomTheme.warningBg,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => onOpenModule?.call('jefe_students'),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(
+                        Icons.verified_user_outlined,
+                        color: EscomTheme.warningAmber,
+                        size: 26,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              'Solicitudes de trabajadores UDI (${ticketsViewModel.pendingWorkerApprovals.length})',
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: EscomTheme.escomBlue,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            const Text(
+                              'Hay trabajadores con correo verificado esperando tu aprobación.',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: EscomTheme.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: EscomTheme.escomBlue,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // Hero Card matching Figma 07 · Inicio · Jefe de la UDI
+          const PocketHeroBannerCard(
+            headline: 'Un campus\nconectado.',
+            subtitle: 'Gestiona al equipo\ny sus solicitudes.',
+          ),
+          const SizedBox(height: 24),
+
+          Text(
+            'Tu jornada en resumen',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : EscomTheme.escomBlue,
+            ),
+          ),
+          const SizedBox(height: 12),
+
           Row(
             children: <Widget>[
               Expanded(
-                child: _MetricCard(
+                child: PocketMetricTile(
+                  valueText: PocketMetricTile.formatCount(
+                    ticketsViewModel.openTicketsCount,
+                  ),
                   label: 'Abiertos',
-                  count: ticketsViewModel.openTicketsCount,
-                  color: const Color(0xFF2563EB),
-                  icon: Icons.inbox_rounded,
+                  onTap: () => onOpenModule?.call('jefe_tickets'),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 11),
               Expanded(
-                child: _MetricCard(
+                child: PocketMetricTile(
+                  valueText: PocketMetricTile.formatCount(
+                    ticketsViewModel.inProgressTicketsCount,
+                  ),
                   label: 'Asignados',
-                  count: ticketsViewModel.inProgressTicketsCount,
-                  color: EscomTheme.warningAmber,
-                  icon: Icons.engineering_rounded,
+                  onTap: () => onOpenModule?.call('jefe_tickets'),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 11),
               Expanded(
-                child: _MetricCard(
+                child: PocketMetricTile(
+                  valueText: PocketMetricTile.formatCount(
+                    ticketsViewModel.closedTicketsCount,
+                  ),
                   label: 'Cerrados',
-                  count: ticketsViewModel.closedTicketsCount,
-                  color: EscomTheme.successGreen,
-                  icon: Icons.verified_rounded,
+                  onTap: () => onOpenModule?.call('jefe_tickets'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          Text(
+            'Accesos rápidos',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: isDark ? Colors.white : EscomTheme.escomBlue,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 2x2 Quick Access Grid matching Figma 07 · Inicio · Jefe de la UDI
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Asignar tickets',
+                  iconAsset: 'assets/icons/ticket_navy.png',
+                  fallbackIcon: Icons.confirmation_number_outlined,
+                  highlighted: true,
+                  onTap: () {
+                    if (pendingTickets.isNotEmpty) {
+                      _showPocketAssignSheet(context, pendingTickets.first);
+                    } else {
+                      onOpenModule?.call('jefe_tickets');
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Incidencia global',
+                  iconAsset: 'assets/icons/bell.png',
+                  fallbackIcon: Icons.notifications_none_rounded,
+                  onTap: () => onOpenModule?.call('jefe_outage'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Usuarios y roles',
+                  iconAsset: 'assets/icons/users_navy.png',
+                  fallbackIcon: Icons.people_outline_rounded,
+                  onTap: () => onOpenModule?.call('jefe_students'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Todos los tickets',
+                  iconAsset: 'assets/icons/file.png',
+                  fallbackIcon: Icons.description_outlined,
+                  onTap: () => onOpenModule?.call('jefe_tickets'),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
 
-          // 2. Bulk Auto-Assign Button ("Mandar a los elementos")
-          ElevatedButton.icon(
-            onPressed: ticketsViewModel.autoAssignAllPending,
-            icon: const Icon(Icons.bolt_rounded),
-            label: const Text(
-              'Mandar Pendientes a los Elementos (Auto-Asignar Equitativo)',
-            ),
+          // Secondary row so Laboratories, Social Service Hours & Speedtest remain 1 tap away
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Laboratorios',
+                  iconAsset: 'assets/icons/lab_navy.png',
+                  fallbackIcon: Icons.desktop_windows_outlined,
+                  onTap: () => onOpenModule?.call('lab_occupancy'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: PocketQuickAccessTile(
+                  label: 'Horas servicio',
+                  iconAsset: 'assets/icons/clock_navy.png',
+                  fallbackIcon: Icons.access_time_rounded,
+                  onTap: () => onOpenModule?.call('social_hours'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          PocketSoftBlueButton(
+            label: 'Auto-asignar pendientes a elementos',
+            icon: Icons.bolt_rounded,
+            onPressed: ticketsViewModel.autoAssignAllPending,
+          ),
+          const SizedBox(height: 24),
 
-          // 3. Search and Filters Bar
-          TextField(
-            onChanged: ticketsViewModel.setSearchQuery,
-            decoration: InputDecoration(
-              hintText: 'Buscar por folio, laboratorio, PC/Proyector/A/C o boleta...',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: ticketsViewModel.searchQuery.isNotEmpty
-                  ? IconButton(
-                      onPressed: ticketsViewModel.clearFilters,
-                      icon: const Icon(Icons.clear_rounded),
-                    )
-                  : null,
-            ),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Tickets por atender',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : EscomTheme.escomBlue,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => onOpenModule?.call('jefe_tickets'),
+                child: const Text('Ver todos'),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                FilterChip(
-                  label: const Text('Todos'),
-                  selected: ticketsViewModel.selectedStatusFilter == null &&
-                      ticketsViewModel.selectedTypeFilter == null,
-                  onSelected: (_) => ticketsViewModel.clearFilters(),
-                ),
-                const SizedBox(width: 8),
-                ...TicketStatus.values.map((status) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(status.label),
-                      selected: ticketsViewModel.selectedStatusFilter == status,
-                      onSelected: (selected) {
-                        ticketsViewModel
-                            .setStatusFilter(selected ? status : null);
-                      },
-                    ),
-                  );
-                }),
-                ...TicketType.values.map((type) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(type.label),
-                      selected: ticketsViewModel.selectedTypeFilter == type,
-                      onSelected: (selected) {
-                        ticketsViewModel.setTypeFilter(selected ? type : null);
-                      },
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
 
-          // 4. Ticket List
           if (ticketsViewModel.isLoading)
             const SkeletonLoader()
-          else if (tickets.isEmpty)
-            const Card(
-              child: Padding(
-                padding: EdgeInsets.all(28),
-                child: Column(
-                  children: <Widget>[
-                    Icon(
-                      Icons.assignment_turned_in_outlined,
-                      size: 42,
-                      color: Color(0xFF94A3B8),
-                    ),
-                    SizedBox(height: 10),
-                    Text(
-                      'No se encontraron tickets con los filtros actuales.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
+          else if (pendingTickets.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF111C44) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Text(
+                'No hay tickets pendientes por atender.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: EscomTheme.textSecondary),
               ),
             )
           else
-            ...tickets.map((ticket) {
+            ...pendingTickets.map((ticket) {
               return TicketCardWidget(
                 ticket: ticket,
                 currentUserRole: currentUser.role,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => TicketDetailView(
-                        ticketId: ticket.id,
-                        currentUser: currentUser,
-                        ticketsViewModel: ticketsViewModel,
-                        photoService: photoService,
-                      ),
-                    ),
-                  );
-                },
+                onTap: () => _openTicketDetail(context, ticket),
                 onAutoAssignWorker: () =>
                     ticketsViewModel.autoAssignSingleTicket(ticket.id),
                 onManualAssignWorker: () =>
-                    _showManualWorkerAssignSheet(context, ticket),
-                onAssignSocialService: () =>
-                    _showAssignSocialServiceSheet(context, ticket),
+                    _showPocketAssignSheet(context, ticket),
+                onAssignSocialService: () => _showPocketAssignSheet(
+                  context,
+                  ticket,
+                  startOnSocialService: true,
+                ),
                 onCloseTicket: () => _openCloseModal(context, ticket),
               );
             }),
@@ -420,50 +639,156 @@ class JefeDashboardView extends StatelessWidget {
       ),
     );
   }
-}
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
-    required this.label,
-    required this.count,
-    required this.color,
-    required this.icon,
-  });
+  /// Figma Frame `08 · Todos los tickets`.
+  Widget _buildAllTicketsTab(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tickets = ticketsViewModel.filteredTickets;
 
-  final String label;
-  final int count;
-  final Color color;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Column(
+    return RefreshIndicator(
+      onRefresh: () => ticketsViewModel.loadDashboardForUser(currentUser),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
         children: <Widget>[
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 4),
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-              color: color,
+          PocketScreenHeader(
+            title: 'Todos los tickets',
+            subtitle: 'Supervisa, filtra y asigna las solicitudes del campus.',
+            onBack: onBackToHome,
+          ),
+
+          InternetOutageBanner(alert: ticketsViewModel.systemAlert),
+          if (!ticketsViewModel.isOnline ||
+              ticketsViewModel.pendingOfflineReports.isNotEmpty)
+            OfflineSyncBanner(
+              isOnline: ticketsViewModel.isOnline,
+              pendingOfflineCount:
+                  ticketsViewModel.pendingOfflineReports.length,
+              isSyncing: ticketsViewModel.isSyncingOffline,
+              onSyncNow: () =>
+                  ticketsViewModel.syncOfflineReportsNow(currentUser),
+              onToggleSimulatedOffline:
+                  ticketsViewModel.toggleSimulatedOfflineMode,
+            ),
+
+          PocketSoftBlueButton(
+            label: 'Auto-asignar pendientes equitativamente',
+            icon: Icons.bolt_rounded,
+            onPressed: ticketsViewModel.autoAssignAllPending,
+          ),
+          const SizedBox(height: 14),
+
+          Container(
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF111C44) : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: TextField(
+              onChanged: ticketsViewModel.setSearchQuery,
+              decoration: InputDecoration(
+                hintText: 'Buscar por folio, laboratorio, equipo o boleta',
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                prefixIcon: const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: PocketPngIcon(
+                    assetPath: 'assets/icons/search.png',
+                    fallbackIcon: Icons.search_rounded,
+                    size: 22,
+                  ),
+                ),
+                suffixIcon: ticketsViewModel.searchQuery.isNotEmpty
+                    ? IconButton(
+                        onPressed: ticketsViewModel.clearFilters,
+                        icon: const Icon(Icons.clear_rounded),
+                      )
+                    : null,
+              ),
             ),
           ),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF64748B),
+          const SizedBox(height: 12),
+
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                PocketFilterPill(
+                  label: 'Todos',
+                  selected: ticketsViewModel.selectedStatusFilter == null &&
+                      ticketsViewModel.selectedTypeFilter == null,
+                  onTap: ticketsViewModel.clearFilters,
+                ),
+                const SizedBox(width: 8),
+                ...TicketStatus.values.map((status) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: PocketFilterPill(
+                      label: status.label,
+                      selected: ticketsViewModel.selectedStatusFilter == status,
+                      onTap: () {
+                        ticketsViewModel.setStatusFilter(
+                          ticketsViewModel.selectedStatusFilter == status
+                              ? null
+                              : status,
+                        );
+                      },
+                    ),
+                  );
+                }),
+                ...TicketType.values.map((type) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: PocketFilterPill(
+                      label: type.label,
+                      selected: ticketsViewModel.selectedTypeFilter == type,
+                      onTap: () {
+                        ticketsViewModel.setTypeFilter(
+                          ticketsViewModel.selectedTypeFilter == type
+                              ? null
+                              : type,
+                        );
+                      },
+                    ),
+                  );
+                }),
+              ],
             ),
           ),
+          const SizedBox(height: 16),
+
+          if (ticketsViewModel.isLoading)
+            const SkeletonLoader()
+          else if (tickets.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(26),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF111C44) : Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Text(
+                'No se encontraron tickets con los filtros actuales.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: EscomTheme.textSecondary),
+              ),
+            )
+          else
+            ...tickets.map((ticket) {
+              return TicketCardWidget(
+                ticket: ticket,
+                currentUserRole: currentUser.role,
+                onTap: () => _openTicketDetail(context, ticket),
+                onAutoAssignWorker: () =>
+                    ticketsViewModel.autoAssignSingleTicket(ticket.id),
+                onManualAssignWorker: () =>
+                    _showPocketAssignSheet(context, ticket),
+                onAssignSocialService: () => _showPocketAssignSheet(
+                  context,
+                  ticket,
+                  startOnSocialService: true,
+                ),
+                onCloseTicket: () => _openCloseModal(context, ticket),
+              );
+            }),
         ],
       ),
     );

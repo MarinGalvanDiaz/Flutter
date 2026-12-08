@@ -1,17 +1,21 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 
 import 'package:udi_escom_mobile/data/repositories/auth_repository.dart';
 import 'package:udi_escom_mobile/data/repositories/ticket_repository.dart';
 import 'package:udi_escom_mobile/data/services/api_client_service.dart';
 import 'package:udi_escom_mobile/data/services/connectivity_sync_service.dart';
+import 'package:udi_escom_mobile/data/services/hardware_photo_service.dart';
 import 'package:udi_escom_mobile/data/services/local_database_service.dart';
 import 'package:udi_escom_mobile/data/services/local_notification_service.dart';
 import 'package:udi_escom_mobile/data/services/secure_storage_service.dart';
 import 'package:udi_escom_mobile/domain/models/ticket_model.dart';
 import 'package:udi_escom_mobile/domain/models/udi_operations_models.dart';
 import 'package:udi_escom_mobile/domain/models/user_model.dart';
+import 'package:udi_escom_mobile/main.dart';
+import 'package:udi_escom_mobile/ui/core/widgets/pocket_udi_widgets.dart';
 import 'package:udi_escom_mobile/ui/features/auth/view_models/auth_view_model.dart';
 import 'package:udi_escom_mobile/ui/features/dashboard/view_models/tickets_view_model.dart';
 
@@ -62,11 +66,15 @@ void main() {
   group('UDI ESCOM Mobile MVVM & Reglas de Negocio (DAMN-20271)', () {
     test('Inicio de sesión seguro con verificación BCrypt por rol', () async {
       final ok = await authViewModel.login(
-        emailOrIdentifier: 'jefe.udi@escom.ipn.mx',
+        emailOrIdentifier: 'galvandiazmarin@gmail.com',
         password: 'EscomUdi2027!',
       );
       expect(ok, isTrue);
       expect(authViewModel.currentUser?.role, equals(UserRole.jefeUdi));
+      expect(
+        authViewModel.currentUser?.fullName,
+        equals('José Fausto Romero Lujambio'),
+      );
     });
 
     test(
@@ -157,7 +165,7 @@ void main() {
       'Falla General en Internet, búsqueda por nombre de alumnos y ocupación dicotómica por Hora ESCOM',
       () async {
         await authViewModel.login(
-          emailOrIdentifier: 'jefe.udi@escom.ipn.mx',
+          emailOrIdentifier: 'galvandiazmarin@gmail.com',
           password: 'EscomUdi2027!',
         );
         final jefe = authViewModel.currentUser!;
@@ -207,7 +215,7 @@ void main() {
       () async {
         // 1. Jefe verifica y cambia qué trabajador registra las horas
         await authViewModel.login(
-          emailOrIdentifier: 'jefe.udi@escom.ipn.mx',
+          emailOrIdentifier: 'galvandiazmarin@gmail.com',
           password: 'EscomUdi2027!',
         );
         final jefe = authViewModel.currentUser!;
@@ -327,6 +335,204 @@ void main() {
           notes: 'Necesito apoyo para revisar el rack del 1104.',
         );
         expect(helpOk, isTrue);
+      },
+    );
+
+    test(
+      'Producción: Jefe UDI sin registro (solo BD), verificación de correo por código y aprobación de Trabajador UDI por el Jefe',
+      () async {
+        // 1. El Jefe de la UDI no puede registrarse en la aplicación
+        final blockedJefe = await authViewModel.requestRegistration(
+          identifier: 'EMP-UDI-900',
+          fullName: 'Intento Jefe',
+          email: 'intento.jefe@escom.ipn.mx',
+          password: 'Password123!',
+          role: UserRole.jefeUdi,
+        );
+        expect(blockedJefe.sent, isFalse);
+
+        // 2. Registro de Alumno ESCOM con código de verificación
+        final regAlumno = await authViewModel.requestRegistration(
+          identifier: '2025630777',
+          fullName: 'Sofía Mendoza',
+          email: 'smendoza2507@alumno.ipn.mx',
+          password: 'Password123!',
+          role: UserRole.alumno,
+        );
+        expect(regAlumno.sent, isTrue);
+        expect(regAlumno.requiresJefeApproval, isFalse);
+
+        // No puede iniciar sesión antes de verificar el correo
+        final unverifiedLogin = await authViewModel.login(
+          emailOrIdentifier: 'smendoza2507@alumno.ipn.mx',
+          password: 'Password123!',
+        );
+        expect(unverifiedLogin, isFalse);
+        expect(
+          authViewModel.pendingVerificationEmail,
+          equals('smendoza2507@alumno.ipn.mx'),
+        );
+
+        final alumnoCode = apiClient
+            .debugVerificationCodeForEmail('smendoza2507@alumno.ipn.mx');
+        expect(alumnoCode, isNotNull);
+
+        final verifiedAlumno = await authViewModel.verifyEmailCode(
+          email: 'smendoza2507@alumno.ipn.mx',
+          code: alumnoCode!,
+        );
+        expect(verifiedAlumno.verified, isTrue);
+        expect(verifiedAlumno.pendingApproval, isFalse);
+        expect(authViewModel.currentUser?.email, 'smendoza2507@alumno.ipn.mx');
+        await authViewModel.logout();
+
+        // 3. Registro de Trabajador UDI: verifica correo y después requiere aprobación del Jefe
+        final regWorker = await authViewModel.requestRegistration(
+          identifier: 'EMP-UDI-303',
+          fullName: 'Ing. Ricardo Vega',
+          email: 'rvega.udi@escom.ipn.mx',
+          password: 'Password123!',
+          role: UserRole.trabajadorUdi,
+        );
+        expect(regWorker.sent, isTrue);
+        expect(regWorker.requiresJefeApproval, isTrue);
+
+        // Antes de verificar el correo, el Jefe aún no lo ve en solicitudes pendientes
+        await authViewModel.login(
+          emailOrIdentifier: 'galvandiazmarin@gmail.com',
+          password: 'EscomUdi2027!',
+        );
+        await ticketsViewModel.loadDashboardForUser(authViewModel.currentUser!);
+        expect(ticketsViewModel.pendingWorkerApprovals, isEmpty);
+        await authViewModel.logout();
+
+        // Trabajador verifica su código de correo
+        final workerCode =
+            apiClient.debugVerificationCodeForEmail('rvega.udi@escom.ipn.mx');
+        expect(workerCode, isNotNull);
+        final verifiedWorker = await authViewModel.verifyEmailCode(
+          email: 'rvega.udi@escom.ipn.mx',
+          code: workerCode!,
+        );
+        expect(verifiedWorker.verified, isTrue);
+        expect(verifiedWorker.pendingApproval, isTrue);
+        expect(authViewModel.isAuthenticated, isFalse);
+
+        // Sigue sin poder iniciar sesión hasta que el Jefe lo apruebe
+        final pendingWorkerLogin = await authViewModel.login(
+          emailOrIdentifier: 'rvega.udi@escom.ipn.mx',
+          password: 'Password123!',
+        );
+        expect(pendingWorkerLogin, isFalse);
+        expect(authViewModel.errorMessage, contains('pendiente de aprobación'));
+
+        // Jefe inicia sesión, ve al trabajador verificado y lo aprueba
+        await authViewModel.login(
+          emailOrIdentifier: 'galvandiazmarin@gmail.com',
+          password: 'EscomUdi2027!',
+        );
+        await ticketsViewModel.loadDashboardForUser(authViewModel.currentUser!);
+        expect(ticketsViewModel.pendingWorkerApprovals.length, equals(1));
+        final pendingWorker = ticketsViewModel.pendingWorkerApprovals.first;
+        expect(pendingWorker.email, equals('rvega.udi@escom.ipn.mx'));
+
+        final approvedOk = await ticketsViewModel
+            .approveWorkerRegistration(pendingWorker.id);
+        expect(approvedOk, isTrue);
+        expect(ticketsViewModel.pendingWorkerApprovals, isEmpty);
+        await authViewModel.logout();
+
+        // Ahora el trabajador aprobado inicia sesión sin problema
+        final approvedWorkerLogin = await authViewModel.login(
+          emailOrIdentifier: 'rvega.udi@escom.ipn.mx',
+          password: 'Password123!',
+        );
+        expect(approvedWorkerLogin, isTrue);
+        expect(
+          authViewModel.currentUser?.role,
+          equals(UserRole.trabajadorUdi),
+        );
+      },
+    );
+
+    testWidgets(
+      'Pocket UDI UI: contenido principal visible arriba y barra flotante anclada abajo en los 4 roles',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(412, 892);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          UdiEscomApp(
+            authViewModel: authViewModel,
+            ticketsViewModel: ticketsViewModel,
+            photoService: HardwarePhotoService(),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Pantalla 01 · Acceso visible y limpia para producción (sin botones de roles demo ni credenciales precargadas)
+        expect(find.text('UDI / ESCOM'), findsOneWidget);
+        expect(find.text('Iniciar sesión'), findsOneWidget);
+        expect(find.text('Roles demo'), findsNothing);
+        expect(find.text('aramirez2405@alumno.ipn.mx'), findsNothing);
+
+        final testUsers = <String>[
+          'aramirez2405@alumno.ipn.mx',
+          'galvandiazmarin@gmail.com',
+          'carlos.udi@escom.ipn.mx',
+          'dhernandez2201@alumno.ipn.mx',
+        ];
+
+        for (final email in testUsers) {
+          await tester.runAsync(() async {
+            await authViewModel.login(
+              emailOrIdentifier: email,
+              password: 'EscomUdi2027!',
+            );
+            await ticketsViewModel.loadDashboardForUser(
+              authViewModel.currentUser!,
+            );
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          final navFinder = find.byType(PocketFloatingNavBar);
+          final heroFinder = find.byType(PocketHeroBannerCard);
+          expect(navFinder, findsOneWidget);
+          expect(heroFinder, findsOneWidget);
+
+          final navRect = tester.getRect(navFinder);
+          final heroRect = tester.getRect(heroFinder);
+
+          // La barra inferior debe ser compacta (~90px) y estar anclada abajo (bottom == 892)
+          expect(navRect.height, lessThanOrEqualTo(120));
+          expect(navRect.bottom, closeTo(892.0, 1.0));
+          expect(navRect.top, greaterThan(750.0));
+
+          // El contenido principal (Hero Card + métricas) debe ser visible arriba
+          expect(heroRect.height, greaterThan(200.0));
+          expect(heroRect.bottom, lessThan(navRect.top));
+
+          // Navegar por las 4 pestañas de la barra inferior sin desbordamientos
+          final navBarWidget =
+              tester.widget<PocketFloatingNavBar>(navFinder);
+          for (var tabIdx = 1; tabIdx < navBarWidget.items.length; tabIdx++) {
+            navBarWidget.onSelectIndex(tabIdx);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final tabNavRect =
+                tester.getRect(find.byType(PocketFloatingNavBar));
+            expect(tabNavRect.height, lessThanOrEqualTo(120));
+            expect(tabNavRect.bottom, closeTo(892.0, 1.0));
+          }
+          navBarWidget.onSelectIndex(0);
+          await tester.pump();
+        }
       },
     );
   });

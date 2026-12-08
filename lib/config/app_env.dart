@@ -75,7 +75,7 @@ class AppEnv {
   static String get jefeUdiEmail {
     const defined = String.fromEnvironment('JEFE_UDI_EMAIL');
     if (defined.isNotEmpty) return defined;
-    return _externalFileVars['JEFE_UDI_EMAIL'] ?? 'jefe.udi@escom.ipn.mx';
+    return _externalFileVars['JEFE_UDI_EMAIL'] ?? 'galvandiazmarin@gmail.com';
   }
 
   /// BCrypt logarithmic cost factor from `../.env`.

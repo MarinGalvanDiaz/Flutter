@@ -4,6 +4,7 @@ import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../alerts/views/global_outage_menu_view.dart';
 import '../../auth/view_models/auth_view_model.dart';
 import '../../diagnostics/views/escom_speedtest_menu_view.dart';
@@ -18,36 +19,32 @@ import 'social_service_view.dart';
 import 'student_home_view.dart';
 import 'worker_tickets_view.dart';
 
-/// Descriptor for an independent utility menu inside [MainShellView].
+/// Descriptor for an independent screen/utility inside [MainShellView].
 class _UdiMenuModule {
   const _UdiMenuModule({
     required this.id,
     required this.title,
-    required this.shortLabel,
     required this.subtitle,
+    required this.navTabIndex,
     required this.icon,
-    required this.selectedIcon,
     required this.builder,
   });
 
   final String id;
   final String title;
-  final String shortLabel;
   final String subtitle;
+
+  /// Which of the 4 Pocket UDI floating bottom tabs (`0..3`) highlights when active.
+  final int navTabIndex;
   final IconData icon;
-  final IconData selectedIcon;
   final WidgetBuilder builder;
 }
 
-/// Modular persistent navigation shell providing **one dedicated menu per
-/// utility** according to the authenticated user's role:
-/// - `jefe_udi`: Tickets UDI, Incidencia Global, Alumnos y Roles,
-///   Ocupación Labs, Horas Servicio, Speedtest ESCOM, Mi Perfil.
-/// - `trabajador_udi`: Mis Tickets, Levantar Ticket, Ocupación Labs,
-///   Horas Servicio (only for the worker designated by Jefe UDI),
-///   Speedtest ESCOM, Mi Perfil.
-/// - `servicio_social`: Mis Tickets, Mis Horas, Speedtest ESCOM, Mi Perfil.
-/// - `alumno`: Mis Reportes, Levantar Reporte, Mi Perfil (Speedtest excluded).
+/// Pocket UDI persistent shell matching the Figma 4-tab floating pill bottom bar
+/// (`Tab bar · centrado` in `#09184D` with `#203574` active selection) and clean
+/// top-barless `#F2F3F4` screens per role, while keeping every utility module
+/// (`Incidencia global`, `Laboratorios`, `Horas S.S.`, and `Speedtest ESCOM`)
+/// 1 tap away from `Inicio` and the drawer.
 class MainShellView extends StatefulWidget {
   /// Creates a [MainShellView].
   const MainShellView({
@@ -66,6 +63,7 @@ class MainShellView extends StatefulWidget {
 }
 
 class _MainShellViewState extends State<MainShellView> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String? _selectedModuleId;
 
   @override
@@ -83,90 +81,304 @@ class _MainShellViewState extends State<MainShellView> {
     setState(() => _selectedModuleId = moduleId);
   }
 
+  Widget _buildHomeTrailingActions(UserModel user) {
+    final hasPendingApprovals = user.role == UserRole.jefeUdi &&
+        widget.ticketsViewModel.pendingWorkerApprovals.isNotEmpty;
+    final hasAlert = widget.ticketsViewModel.systemAlert.internetOutageActive ||
+        hasPendingApprovals;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            if (hasPendingApprovals) {
+              _selectModule('jefe_students');
+            } else if (user.role == UserRole.jefeUdi) {
+              _selectModule('jefe_outage');
+            } else {
+              widget.ticketsViewModel.loadDashboardForUser(user);
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                const PocketPngIcon(
+                  assetPath: 'assets/icons/bell.png',
+                  fallbackIcon: Icons.notifications_none_rounded,
+                  size: 24,
+                ),
+                if (hasAlert)
+                  Positioned(
+                    right: -1,
+                    top: -1,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: const BoxDecoration(
+                        color: EscomTheme.ipnGuinda,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Menú de módulos',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+          icon: const Icon(
+            Icons.tune_rounded,
+            color: EscomTheme.escomBlue,
+            size: 22,
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<PocketNavItem> _buildBottomTabsForRole(UserRole role) {
+    switch (role) {
+      case UserRole.jefeUdi:
+        return const <PocketNavItem>[
+          PocketNavItem(
+            id: 'jefe_home',
+            label: 'Inicio',
+            activeAsset: 'assets/icons/nav_home_active.png',
+            inactiveAsset: 'assets/icons/nav_home_inactive.png',
+            fallbackIcon: Icons.home_outlined,
+          ),
+          PocketNavItem(
+            id: 'jefe_tickets',
+            label: 'Tickets',
+            activeAsset: 'assets/icons/nav_ticket_active.png',
+            inactiveAsset: 'assets/icons/nav_ticket_inactive.png',
+            fallbackIcon: Icons.confirmation_number_outlined,
+          ),
+          PocketNavItem(
+            id: 'jefe_students',
+            label: 'Usuarios',
+            activeAsset: 'assets/icons/nav_users_active.png',
+            inactiveAsset: 'assets/icons/nav_users_inactive.png',
+            fallbackIcon: Icons.people_outline_rounded,
+          ),
+          PocketNavItem(
+            id: 'profile',
+            label: 'Perfil',
+            activeAsset: 'assets/icons/nav_user_active.png',
+            inactiveAsset: 'assets/icons/nav_user_inactive.png',
+            fallbackIcon: Icons.person_outline_rounded,
+          ),
+        ];
+
+      case UserRole.trabajadorUdi:
+        return const <PocketNavItem>[
+          PocketNavItem(
+            id: 'worker_home',
+            label: 'Inicio',
+            activeAsset: 'assets/icons/nav_home_active.png',
+            inactiveAsset: 'assets/icons/nav_home_inactive.png',
+            fallbackIcon: Icons.home_outlined,
+          ),
+          PocketNavItem(
+            id: 'worker_tickets',
+            label: 'Tickets',
+            activeAsset: 'assets/icons/nav_ticket_active.png',
+            inactiveAsset: 'assets/icons/nav_ticket_inactive.png',
+            fallbackIcon: Icons.confirmation_number_outlined,
+          ),
+          PocketNavItem(
+            id: 'lab_occupancy',
+            label: 'Laboratorios',
+            activeAsset: 'assets/icons/nav_lab_active.png',
+            inactiveAsset: 'assets/icons/nav_lab_inactive.png',
+            fallbackIcon: Icons.desktop_windows_outlined,
+          ),
+          PocketNavItem(
+            id: 'profile',
+            label: 'Perfil',
+            activeAsset: 'assets/icons/nav_user_active.png',
+            inactiveAsset: 'assets/icons/nav_user_inactive.png',
+            fallbackIcon: Icons.person_outline_rounded,
+          ),
+        ];
+
+      case UserRole.servicioSocial:
+        return const <PocketNavItem>[
+          PocketNavItem(
+            id: 'ss_home',
+            label: 'Inicio',
+            activeAsset: 'assets/icons/nav_home_active.png',
+            inactiveAsset: 'assets/icons/nav_home_inactive.png',
+            fallbackIcon: Icons.home_outlined,
+          ),
+          PocketNavItem(
+            id: 'ss_tickets',
+            label: 'Tickets',
+            activeAsset: 'assets/icons/nav_ticket_active.png',
+            inactiveAsset: 'assets/icons/nav_ticket_inactive.png',
+            fallbackIcon: Icons.confirmation_number_outlined,
+          ),
+          PocketNavItem(
+            id: 'ss_hours',
+            label: 'Mis horas',
+            activeAsset: 'assets/icons/nav_clock_active.png',
+            inactiveAsset: 'assets/icons/nav_clock_inactive.png',
+            fallbackIcon: Icons.access_time_rounded,
+          ),
+          PocketNavItem(
+            id: 'profile',
+            label: 'Perfil',
+            activeAsset: 'assets/icons/nav_user_active.png',
+            inactiveAsset: 'assets/icons/nav_user_inactive.png',
+            fallbackIcon: Icons.person_outline_rounded,
+          ),
+        ];
+
+      case UserRole.alumno:
+        return const <PocketNavItem>[
+          PocketNavItem(
+            id: 'student_home',
+            label: 'Inicio',
+            activeAsset: 'assets/icons/nav_home_active.png',
+            inactiveAsset: 'assets/icons/nav_home_inactive.png',
+            fallbackIcon: Icons.home_outlined,
+          ),
+          PocketNavItem(
+            id: 'student_reports',
+            label: 'Mis tickets',
+            activeAsset: 'assets/icons/nav_ticket_active.png',
+            inactiveAsset: 'assets/icons/nav_ticket_inactive.png',
+            fallbackIcon: Icons.confirmation_number_outlined,
+          ),
+          PocketNavItem(
+            id: 'student_create_report',
+            label: 'Crear',
+            activeAsset: 'assets/icons/nav_plus_active.png',
+            inactiveAsset: 'assets/icons/nav_plus_inactive.png',
+            fallbackIcon: Icons.add_rounded,
+          ),
+          PocketNavItem(
+            id: 'profile',
+            label: 'Perfil',
+            activeAsset: 'assets/icons/nav_user_active.png',
+            inactiveAsset: 'assets/icons/nav_user_inactive.png',
+            fallbackIcon: Icons.person_outline_rounded,
+          ),
+        ];
+    }
+  }
+
   List<_UdiMenuModule> _buildModulesForUser(UserModel user) {
+    final trailing = _buildHomeTrailingActions(user);
+
     switch (user.role) {
       case UserRole.jefeUdi:
         return <_UdiMenuModule>[
           _UdiMenuModule(
-            id: 'jefe_tickets',
-            title: 'Tickets UDI',
-            shortLabel: 'Tickets',
-            subtitle: 'Abiertos, asignados, cerrados y auto-asignación',
-            icon: Icons.confirmation_number_outlined,
-            selectedIcon: Icons.confirmation_number_rounded,
+            id: 'jefe_home',
+            title: 'Inicio · Jefatura UDI',
+            subtitle: 'Resumen de jornada, accesos rápidos y tickets activos',
+            navTabIndex: 0,
+            icon: Icons.home_outlined,
             builder: (_) => JefeDashboardView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
+              isHomeOverview: true,
+              headerTrailing: trailing,
+              onOpenModule: _selectModule,
             ),
           ),
           _UdiMenuModule(
-            id: 'jefe_outage',
-            title: 'Incidencia Global',
-            shortLabel: 'Red Global',
-            subtitle: 'Aviso global de falla en internet para alumnos',
-            icon: Icons.wifi_tethering_error_rounded,
-            selectedIcon: Icons.wifi_off_rounded,
-            builder: (_) => GlobalOutageMenuView(
+            id: 'jefe_tickets',
+            title: 'Todos los tickets',
+            subtitle: 'Búsqueda, filtros y asignación de personal',
+            navTabIndex: 1,
+            icon: Icons.confirmation_number_outlined,
+            builder: (_) => JefeDashboardView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              photoService: widget.photoService,
+              isHomeOverview: false,
+              onBackToHome: () => _selectModule('jefe_home'),
+              onOpenModule: _selectModule,
             ),
           ),
           _UdiMenuModule(
             id: 'jefe_students',
-            title: 'Alumnos y Roles',
-            shortLabel: 'Alumnos',
-            subtitle: 'Buscar por nombre y cambiar Alumno ↔ Servicio Social',
-            icon: Icons.person_search_outlined,
-            selectedIcon: Icons.person_search_rounded,
+            title: 'Usuarios y roles',
+            subtitle: 'Cambiar rol Comunidad ESCOM ↔ Servicio social',
+            navTabIndex: 2,
+            icon: Icons.people_outline_rounded,
             builder: (_) => JefeStudentsMenuView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('jefe_home'),
+            ),
+          ),
+          _UdiMenuModule(
+            id: 'jefe_outage',
+            title: 'Incidencia global',
+            subtitle: 'Publicar aviso global de red para el campus',
+            navTabIndex: 1,
+            icon: Icons.wifi_tethering_error_rounded,
+            builder: (_) => GlobalOutageMenuView(
+              currentUser: user,
+              ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('jefe_home'),
             ),
           ),
           _UdiMenuModule(
             id: 'lab_occupancy',
-            title: 'Ocupación de Laboratorios',
-            shortLabel: 'Labs',
-            subtitle: 'Tabla por día y registro dicotómico por Hora ESCOM',
-            icon: Icons.table_chart_outlined,
-            selectedIcon: Icons.table_chart_rounded,
+            title: 'Laboratorios',
+            subtitle: 'Disponibilidad y tabla diaria por Hora ESCOM',
+            navTabIndex: 0,
+            icon: Icons.desktop_windows_outlined,
             builder: (_) => LabOccupancyMenuView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('jefe_home'),
             ),
           ),
           _UdiMenuModule(
             id: 'social_hours',
-            title: 'Horas de Servicio Social',
-            shortLabel: 'Horas S.S.',
-            subtitle: 'Tabla de alumnos, encargado y registro entrada/salida',
-            icon: Icons.more_time_rounded,
-            selectedIcon: Icons.watch_later_rounded,
+            title: 'Registrar horas',
+            subtitle: 'Control de servicio social y trabajador encargado',
+            navTabIndex: 2,
+            icon: Icons.access_time_rounded,
             builder: (_) => SocialServiceHoursMenuView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('jefe_home'),
             ),
           ),
           _UdiMenuModule(
             id: 'speedtest',
             title: 'Speedtest ESCOM',
-            shortLabel: 'Speedtest',
-            subtitle: 'Diagnóstico embebido udi.escom.ipn.mx/speedtest',
-            icon: Icons.speed_outlined,
-            selectedIcon: Icons.speed_rounded,
-            builder: (_) => EscomSpeedtestMenuView(currentUser: user),
+            subtitle: 'Diagnóstico udi.escom.ipn.mx/speedtest',
+            navTabIndex: 0,
+            icon: Icons.speed_rounded,
+            builder: (_) => EscomSpeedtestMenuView(
+              currentUser: user,
+              onBack: () => _selectModule('jefe_home'),
+            ),
           ),
           _UdiMenuModule(
             id: 'profile',
-            title: 'Mi Perfil',
-            shortLabel: 'Perfil',
-            subtitle: 'Datos institucionales, contraseña y bitácora Mailtrap',
-            icon: Icons.manage_accounts_outlined,
-            selectedIcon: Icons.manage_accounts_rounded,
+            title: 'Mi perfil',
+            subtitle: 'Cuenta institucional y permisos de jefatura',
+            navTabIndex: 3,
+            icon: Icons.person_outline_rounded,
             builder: (_) => ProfileView(
               authViewModel: widget.authViewModel,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('jefe_home'),
             ),
           ),
         ];
@@ -176,78 +388,97 @@ class _MainShellViewState extends State<MainShellView> {
             widget.ticketsViewModel.canUserManageSocialServiceHours(user);
         return <_UdiMenuModule>[
           _UdiMenuModule(
-            id: 'worker_tickets',
-            title: 'Mis Tickets Asignados',
-            shortLabel: 'Tickets',
-            subtitle: 'Delegar a Servicio Social y cerrar con foto',
-            icon: Icons.confirmation_number_outlined,
-            selectedIcon: Icons.confirmation_number_rounded,
+            id: 'worker_home',
+            title: 'Inicio · Trabajador UDI',
+            subtitle: 'Jornada en resumen, accesos rápidos y tickets',
+            navTabIndex: 0,
+            icon: Icons.home_outlined,
             builder: (_) => WorkerTicketsView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
+              isHomeOverview: true,
+              headerTrailing: trailing,
+              onOpenModule: _selectModule,
+            ),
+          ),
+          _UdiMenuModule(
+            id: 'worker_tickets',
+            title: 'Mis tickets',
+            subtitle: 'Delegar a servicio social y cerrar con foto',
+            navTabIndex: 1,
+            icon: Icons.confirmation_number_outlined,
+            builder: (_) => WorkerTicketsView(
+              currentUser: user,
+              ticketsViewModel: widget.ticketsViewModel,
+              photoService: widget.photoService,
+              isHomeOverview: false,
+              onBackToHome: () => _selectModule('worker_home'),
+              onOpenModule: _selectModule,
             ),
           ),
           _UdiMenuModule(
             id: 'worker_create_ticket',
-            title: 'Levantar Ticket',
-            shortLabel: 'Levantar',
-            subtitle: 'Reportar PC (1-37), Proyector o A/C en laboratorio',
-            icon: Icons.add_photo_alternate_outlined,
-            selectedIcon: Icons.add_photo_alternate_rounded,
+            title: 'Crear ticket',
+            subtitle: 'Reportar PC (1–37), Proyector o A/C',
+            navTabIndex: 1,
+            icon: Icons.add_circle_outline_rounded,
             builder: (_) => CreateReportView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
               initialType: TicketType.malFuncionamiento,
               embeddedInMenu: true,
+              onBack: () => _selectModule('worker_home'),
               onReportCreated: () => _selectModule('worker_tickets'),
             ),
           ),
           _UdiMenuModule(
             id: 'lab_occupancy',
-            title: 'Ocupación de Laboratorios',
-            shortLabel: 'Labs',
-            subtitle: 'Señalar laboratorio ocupado o libre por Hora ESCOM',
-            icon: Icons.meeting_room_outlined,
-            selectedIcon: Icons.meeting_room_rounded,
+            title: 'Laboratorios',
+            subtitle: 'Disponibilidad por bloque de Hora ESCOM',
+            navTabIndex: 2,
+            icon: Icons.desktop_windows_outlined,
             builder: (_) => LabOccupancyMenuView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('worker_home'),
             ),
           ),
           if (canRegisterHours)
             _UdiMenuModule(
               id: 'social_hours',
-              title: 'Horas de Servicio Social',
-              shortLabel: 'Horas S.S.',
-              subtitle: 'Tabla de servicios y registro de entrada y salida',
-              icon: Icons.more_time_rounded,
-              selectedIcon: Icons.watch_later_rounded,
+              title: 'Registrar horas',
+              subtitle: 'Control de entrada y salida de servicio social',
+              navTabIndex: 1,
+              icon: Icons.access_time_rounded,
               builder: (_) => SocialServiceHoursMenuView(
                 currentUser: user,
                 ticketsViewModel: widget.ticketsViewModel,
+                onBack: () => _selectModule('worker_home'),
               ),
             ),
           _UdiMenuModule(
             id: 'speedtest',
             title: 'Speedtest ESCOM',
-            shortLabel: 'Speedtest',
-            subtitle: 'Diagnóstico embebido udi.escom.ipn.mx/speedtest',
-            icon: Icons.speed_outlined,
-            selectedIcon: Icons.speed_rounded,
-            builder: (_) => EscomSpeedtestMenuView(currentUser: user),
+            subtitle: 'Diagnóstico udi.escom.ipn.mx/speedtest',
+            navTabIndex: 0,
+            icon: Icons.speed_rounded,
+            builder: (_) => EscomSpeedtestMenuView(
+              currentUser: user,
+              onBack: () => _selectModule('worker_home'),
+            ),
           ),
           _UdiMenuModule(
             id: 'profile',
-            title: 'Mi Perfil',
-            shortLabel: 'Perfil',
-            subtitle: 'Datos institucionales y cambio de contraseña',
-            icon: Icons.manage_accounts_outlined,
-            selectedIcon: Icons.manage_accounts_rounded,
+            title: 'Mi perfil',
+            subtitle: 'Datos institucionales y seguridad',
+            navTabIndex: 3,
+            icon: Icons.person_outline_rounded,
             builder: (_) => ProfileView(
               authViewModel: widget.authViewModel,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('worker_home'),
             ),
           ),
         ];
@@ -255,49 +486,68 @@ class _MainShellViewState extends State<MainShellView> {
       case UserRole.servicioSocial:
         return <_UdiMenuModule>[
           _UdiMenuModule(
-            id: 'ss_tickets',
-            title: 'Mis Tickets Asignados',
-            shortLabel: 'Tickets',
-            subtitle: 'Solicitar ayuda UDI y cerrar tickets con foto',
-            icon: Icons.assignment_outlined,
-            selectedIcon: Icons.assignment_rounded,
+            id: 'ss_home',
+            title: 'Inicio · Servicio social',
+            subtitle: 'Resumen, mis horas y apoyo del equipo',
+            navTabIndex: 0,
+            icon: Icons.home_outlined,
             builder: (_) => SocialServiceView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
+              isHomeOverview: true,
+              headerTrailing: trailing,
+              onOpenModule: _selectModule,
+            ),
+          ),
+          _UdiMenuModule(
+            id: 'ss_tickets',
+            title: 'Mis tickets',
+            subtitle: 'Solicitar apoyo y cerrar con evidencia',
+            navTabIndex: 1,
+            icon: Icons.confirmation_number_outlined,
+            builder: (_) => SocialServiceView(
+              currentUser: user,
+              ticketsViewModel: widget.ticketsViewModel,
+              photoService: widget.photoService,
+              isHomeOverview: false,
+              onBackToHome: () => _selectModule('ss_home'),
+              onOpenModule: _selectModule,
             ),
           ),
           _UdiMenuModule(
             id: 'ss_hours',
-            title: 'Mis Horas de Servicio',
-            shortLabel: 'Mis Horas',
-            subtitle: 'Avance hacia 480 h y bitácora de entrada/salida',
-            icon: Icons.access_time_outlined,
-            selectedIcon: Icons.access_time_filled_rounded,
+            title: 'Mis horas',
+            subtitle: 'Avance hacia 480 h y registro de jornadas',
+            navTabIndex: 2,
+            icon: Icons.access_time_rounded,
             builder: (_) => SocialServiceHoursMenuView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('ss_home'),
             ),
           ),
           _UdiMenuModule(
             id: 'speedtest',
             title: 'Speedtest ESCOM',
-            shortLabel: 'Speedtest',
-            subtitle: 'Diagnóstico embebido udi.escom.ipn.mx/speedtest',
-            icon: Icons.speed_outlined,
-            selectedIcon: Icons.speed_rounded,
-            builder: (_) => EscomSpeedtestMenuView(currentUser: user),
+            subtitle: 'Diagnóstico udi.escom.ipn.mx/speedtest',
+            navTabIndex: 0,
+            icon: Icons.speed_rounded,
+            builder: (_) => EscomSpeedtestMenuView(
+              currentUser: user,
+              onBack: () => _selectModule('ss_home'),
+            ),
           ),
           _UdiMenuModule(
             id: 'profile',
-            title: 'Mi Perfil',
-            shortLabel: 'Perfil',
-            subtitle: 'Datos institucionales y seguridad de cuenta',
-            icon: Icons.manage_accounts_outlined,
-            selectedIcon: Icons.manage_accounts_rounded,
+            title: 'Mi perfil',
+            subtitle: 'Cuenta institucional y preferencias',
+            navTabIndex: 3,
+            icon: Icons.person_outline_rounded,
             builder: (_) => ProfileView(
               authViewModel: widget.authViewModel,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('ss_home'),
             ),
           ),
         ];
@@ -305,63 +555,67 @@ class _MainShellViewState extends State<MainShellView> {
       case UserRole.alumno:
         return <_UdiMenuModule>[
           _UdiMenuModule(
-            id: 'student_reports',
-            title: 'Mis Reportes',
-            shortLabel: 'Reportes',
-            subtitle: 'Seguimiento de reportes de laboratorio y correo',
-            icon: Icons.confirmation_number_outlined,
-            selectedIcon: Icons.confirmation_number_rounded,
+            id: 'student_home',
+            title: 'Inicio · Comunidad ESCOM',
+            subtitle: 'Resumen de tus tickets y actividad reciente',
+            navTabIndex: 0,
+            icon: Icons.home_outlined,
             builder: (_) => StudentHomeView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
+              isHomeOverview: true,
+              headerTrailing: trailing,
+              onNavigateToReportMenu: () =>
+                  _selectModule('student_create_report'),
+              onNavigateToTicketsTab: () => _selectModule('student_reports'),
+            ),
+          ),
+          _UdiMenuModule(
+            id: 'student_reports',
+            title: 'Mis tickets',
+            subtitle: 'Consulta y filtra todas tus solicitudes',
+            navTabIndex: 1,
+            icon: Icons.confirmation_number_outlined,
+            builder: (_) => StudentHomeView(
+              currentUser: user,
+              ticketsViewModel: widget.ticketsViewModel,
+              photoService: widget.photoService,
+              isHomeOverview: false,
+              onBackToHome: () => _selectModule('student_home'),
               onNavigateToReportMenu: () =>
                   _selectModule('student_create_report'),
             ),
           ),
           _UdiMenuModule(
             id: 'student_create_report',
-            title: 'Levantar Reporte',
-            shortLabel: 'Reportar',
-            subtitle: 'PC (1-37), Proyector, A/C o pérdida de correo',
+            title: 'Crear ticket',
+            subtitle: 'Equipos de laboratorio o correo institucional',
+            navTabIndex: 2,
             icon: Icons.add_circle_outline_rounded,
-            selectedIcon: Icons.add_circle_rounded,
             builder: (_) => CreateReportView(
               currentUser: user,
               ticketsViewModel: widget.ticketsViewModel,
               photoService: widget.photoService,
               initialType: TicketType.malFuncionamiento,
               embeddedInMenu: true,
+              onBack: () => _selectModule('student_home'),
               onReportCreated: () => _selectModule('student_reports'),
             ),
           ),
           _UdiMenuModule(
             id: 'profile',
-            title: 'Mi Perfil',
-            shortLabel: 'Perfil',
-            subtitle: 'Datos de boleta, contraseña y eliminar perfil',
-            icon: Icons.manage_accounts_outlined,
-            selectedIcon: Icons.manage_accounts_rounded,
+            title: 'Mi perfil',
+            subtitle: 'Información de cuenta y privacidad',
+            navTabIndex: 3,
+            icon: Icons.person_outline_rounded,
             builder: (_) => ProfileView(
               authViewModel: widget.authViewModel,
               ticketsViewModel: widget.ticketsViewModel,
+              onBack: () => _selectModule('student_home'),
             ),
           ),
         ];
-    }
-  }
-
-  Future<void> _switchDemoRole(String email) async {
-    Navigator.of(context).pop();
-    final ok = await widget.authViewModel.login(
-      emailOrIdentifier: email,
-      password: 'EscomUdi2027!',
-    );
-    if (ok && widget.authViewModel.currentUser != null) {
-      setState(() => _selectedModuleId = null);
-      await widget.ticketsViewModel.loadDashboardForUser(
-        widget.authViewModel.currentUser!,
-      );
     }
   }
 
@@ -404,300 +658,158 @@ class _MainShellViewState extends State<MainShellView> {
         }
 
         final modules = _buildModulesForUser(user);
-        int activeIndex = modules.indexWhere((m) => m.id == _selectedModuleId);
-        if (activeIndex < 0) {
-          activeIndex = 0;
+        final bottomTabs = _buildBottomTabsForRole(user.role);
+
+        int activeModuleIndex =
+            modules.indexWhere((m) => m.id == _selectedModuleId);
+        if (activeModuleIndex < 0) {
+          activeModuleIndex = 0;
         }
-        final activeModule = modules[activeIndex];
+        final activeModule = modules[activeModuleIndex];
 
         return Scaffold(
-          appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  'UDI ESCOM • ${activeModule.title}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
-                  ),
-                ),
-                Text(
-                  '${user.role.displayName} • ${user.fullName}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-            ),
-            actions: <Widget>[
-              IconButton(
-                tooltip: 'Actualizar datos',
-                onPressed: () =>
-                    widget.ticketsViewModel.loadDashboardForUser(user),
-                icon: const Icon(Icons.refresh_rounded),
-              ),
-            ],
-          ),
-          drawer: _buildInstitutionalDrawer(
+          key: _scaffoldKey,
+          endDrawer: _buildPocketDrawer(
             user: user,
             modules: modules,
             activeModuleId: activeModule.id,
           ),
-          body: KeyedSubtree(
-            key: ValueKey<String>('${user.id}_${activeModule.id}'),
-            child: activeModule.builder(context),
+          body: SafeArea(
+            bottom: false,
+            child: KeyedSubtree(
+              key: ValueKey<String>('${user.id}_${activeModule.id}'),
+              child: activeModule.builder(context),
+            ),
           ),
-          bottomNavigationBar: _AdaptiveModuleBottomBar(
-            modules: modules,
-            selectedIndex: activeIndex,
-            onSelectIndex: (idx) => _selectModule(modules[idx].id),
+          bottomNavigationBar: PocketFloatingNavBar(
+            items: bottomTabs,
+            selectedIndex: activeModule.navTabIndex,
+            onSelectIndex: (tabIdx) {
+              _selectModule(bottomTabs[tabIdx].id);
+            },
           ),
         );
       },
     );
   }
 
-  Widget _buildInstitutionalDrawer({
+  Widget _buildPocketDrawer({
     required UserModel user,
     required List<_UdiMenuModule> modules,
     required String activeModuleId,
   }) {
     return Drawer(
+      backgroundColor: EscomTheme.canvasGray,
       child: SafeArea(
         child: ListView(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.all(16),
           children: <Widget>[
             Container(
-              padding: const EdgeInsets.all(20),
-              color: EscomTheme.escomBlue,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: EscomTheme.escomBlue,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
                 children: <Widget>[
-                  const Icon(
-                    Icons.dns_rounded,
-                    color: Colors.white,
-                    size: 32,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    user.fullName,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Text(
+                          'Pocket UDI · ESCOM',
+                          style: TextStyle(
+                            color: EscomTheme.onNavyTag,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          user.fullName,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16.5,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${user.role.displayName} · ${user.identifier}',
+                          style: const TextStyle(
+                            color: EscomTheme.onNavyMuted,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    '${user.role.displayName} • ${user.identifier}',
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12.5,
-                    ),
-                  ),
+                  const PocketMascotImage(width: 54, height: 66),
                 ],
               ),
             ),
+            const SizedBox(height: 16),
             const Padding(
-              padding: EdgeInsets.fromLTRB(16, 14, 16, 6),
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Text(
-                'MENÚS POR UTILIDAD (MODULAR)',
+                'Módulos disponibles',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF64748B),
+                  color: EscomTheme.escomBlue,
                 ),
               ),
             ),
             ...modules.map((m) {
               final selected = m.id == activeModuleId;
-              return ListTile(
-                selected: selected,
-                selectedTileColor: EscomTheme.escomBlue.withValues(alpha: 0.09),
-                leading: Icon(
-                  selected ? m.selectedIcon : m.icon,
-                  color: selected ? EscomTheme.escomBlue : null,
-                ),
-                title: Text(
-                  m.title,
-                  style: TextStyle(
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    fontSize: 13.5,
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: selected ? EscomTheme.softBlue : Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    leading: Icon(
+                      m.icon,
+                      color: selected
+                          ? EscomTheme.escomCyan
+                          : EscomTheme.escomBlue,
+                    ),
+                    title: Text(
+                      m.title,
+                      style: TextStyle(
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600,
+                        fontSize: 14,
+                        color: EscomTheme.escomBlue,
+                      ),
+                    ),
+                    subtitle: Text(
+                      m.subtitle,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: EscomTheme.textSecondary,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _selectModule(m.id);
+                    },
                   ),
                 ),
-                subtitle: Text(
-                  m.subtitle,
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _selectModule(m.id);
-                },
               );
             }),
-            const Divider(),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 6),
-              child: Text(
-                'CAMBIO RÁPIDO DE USUARIO (DEMO EN VIVO)',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF64748B),
-                ),
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.admin_panel_settings_outlined),
-              title: const Text('Jefe de la UDI'),
-              subtitle: const Text('7 menús modulares • Tabla diaria • Horas'),
-              onTap: () => _switchDemoRole('jefe.udi@escom.ipn.mx'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.engineering_outlined),
-              title: const Text('Trabajador UDI (Ing. Carlos)'),
-              subtitle: const Text('Encargado inicial de Horas • Labs • Speedtest'),
-              onTap: () => _switchDemoRole('carlos.udi@escom.ipn.mx'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.engineering_outlined),
-              title: const Text('Trabajador UDI (Ing. Laura)'),
-              subtitle: const Text('Tickets • Levantar • Labs • Speedtest'),
-              onTap: () => _switchDemoRole('laura.udi@escom.ipn.mx'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.school_outlined),
-              title: const Text('Servicio Social (Diego)'),
-              subtitle: const Text('Tickets • Mis Horas • Speedtest'),
-              onTap: () => _switchDemoRole('dhernandez2201@alumno.ipn.mx'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_outline_rounded),
-              title: const Text('Alumno ESCOM (Alejandro)'),
-              subtitle: const Text('Mis Reportes • Levantar Reporte • Perfil'),
-              onTap: () => _switchDemoRole('aramirez2405@alumno.ipn.mx'),
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(
-                Icons.logout_rounded,
-                color: EscomTheme.outageAlertRed,
-              ),
-              title: const Text(
-                'Cerrar Sesión Segura',
-                style: TextStyle(color: EscomTheme.outageAlertRed),
-              ),
-              onTap: () {
+            const Divider(height: 24),
+            PocketSoftBlueButton(
+              label: 'Cerrar sesión',
+              onPressed: () {
                 Navigator.of(context).pop();
                 widget.authViewModel.logout();
               },
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AdaptiveModuleBottomBar extends StatelessWidget {
-  const _AdaptiveModuleBottomBar({
-    required this.modules,
-    required this.selectedIndex,
-    required this.onSelectIndex,
-  });
-
-  final List<_UdiMenuModule> modules;
-  final int selectedIndex;
-  final ValueChanged<int> onSelectIndex;
-
-  @override
-  Widget build(BuildContext context) {
-    if (modules.length <= 5) {
-      return NavigationBar(
-        selectedIndex: selectedIndex,
-        onDestinationSelected: onSelectIndex,
-        destinations: modules
-            .map(
-              (m) => NavigationDestination(
-                icon: Icon(m.icon),
-                selectedIcon: Icon(m.selectedIcon),
-                label: m.shortLabel,
-              ),
-            )
-            .toList(),
-      );
-    }
-
-    // Scrollable modular bar for roles with >5 utility menus (e.g. Jefe UDI = 7, Designated Worker = 6)
-    return Material(
-      elevation: 6,
-      color: Theme.of(context).colorScheme.surface,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          height: 68,
-          decoration: const BoxDecoration(
-            border: Border(
-              top: BorderSide(color: Color(0xFFE2E8F0)),
-            ),
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              children: List<Widget>.generate(modules.length, (idx) {
-                final m = modules[idx];
-                final isSelected = idx == selectedIndex;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => onSelectIndex(idx),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? EscomTheme.escomBlue.withValues(alpha: 0.12)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(
-                            isSelected ? m.selectedIcon : m.icon,
-                            size: 22,
-                            color: isSelected
-                                ? EscomTheme.escomBlue
-                                : const Color(0xFF64748B),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            m.shortLabel,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: isSelected
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              color: isSelected
-                                  ? EscomTheme.escomBlue
-                                  : const Color(0xFF64748B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
         ),
       ),
     );

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_cors_headers/shelf_cors_headers.dart';
 import 'package:shelf_router/shelf_router.dart';
@@ -37,11 +38,16 @@ class ApiRouter {
       ..put('/api/v1/alerts/internet-outage', _handleUpdateInternetOutage)
       ..post('/api/v1/auth/login', _handleLogin)
       ..post('/api/v1/auth/register', _handleRegister)
+      ..post('/api/v1/auth/verify-email', _handleVerifyEmail)
+      ..post('/api/v1/auth/resend-verification', _handleResendVerification)
       ..post('/api/v1/auth/forgot-password', _handleForgotPassword)
       ..get('/api/v1/auth/me', _handleGetMe)
       ..put('/api/v1/auth/profile', _handleUpdateProfile)
       ..delete('/api/v1/auth/profile', _handleDeleteOwnProfile)
       ..get('/api/v1/users/workers', _handleListWorkers)
+      ..get('/api/v1/users/pending-workers', _handleListPendingWorkers)
+      ..post('/api/v1/users/<id>/approve', _handleApproveWorker)
+      ..delete('/api/v1/users/<id>/reject', _handleRejectWorker)
       ..get('/api/v1/users/social-service', _handleListSocialService)
       ..get('/api/v1/users/students', _handleListStudentsAndSocialService)
       ..put('/api/v1/users/<id>/role', _handleChangeUserRole)
@@ -221,6 +227,24 @@ class ApiRouter {
       });
     }
 
+    if (!user.emailVerified) {
+      return _jsonResponse(403, <String, Object?>{
+        'error': 'EMAIL_NOT_VERIFIED',
+        'email': user.email,
+        'role': user.role,
+        'message':
+            'Debes verificar tu correo electrónico con el código enviado antes de iniciar sesión.',
+      });
+    }
+
+    if (!user.isApproved) {
+      return _jsonResponse(403, <String, Object?>{
+        'error': 'PENDING_JEFE_APPROVAL',
+        'message':
+            'Tu correo ya fue verificado, pero tu cuenta de Trabajador UDI está pendiente de aprobación por el Jefe de la UDI.',
+      });
+    }
+
     final token = jwtService.generateToken(
       userId: user.id,
       email: user.email,
@@ -238,6 +262,11 @@ class ApiRouter {
     });
   }
 
+  String _generateSixDigitCode() {
+    final rng = Random.secure();
+    return (100000 + rng.nextInt(900000)).toString();
+  }
+
   Future<Response> _handleRegister(Request request) async {
     final body = await _readJsonBody(request);
     final identifier = (body['identifier'] as String? ?? '').trim();
@@ -247,9 +276,30 @@ class ApiRouter {
     final role = (body['role'] as String? ?? UserRoles.alumno).trim();
     final phone = (body['phone'] as String?)?.trim();
 
+    if (role == UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'El Jefe de la UDI no cuenta con registro; su acceso solo se administra directamente en la base de datos.',
+      );
+    }
+
+    if (role == UserRoles.servicioSocial) {
+      return _forbiddenResponse(
+        'El rol de Servicio Social es asignado por el Jefe de la UDI a partir de una cuenta de Alumno ESCOM.',
+      );
+    }
+
+    if (role != UserRoles.alumno && role != UserRoles.trabajadorUdi) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Rol inválido',
+        'message':
+            'Solo se permite el registro de Alumno ESCOM o Trabajador de la UDI.',
+      });
+    }
+
     if (identifier.isEmpty ||
         fullName.isEmpty ||
         email.isEmpty ||
+        !email.contains('@') ||
         password.length < 8) {
       return _jsonResponse(400, <String, Object?>{
         'error': 'Datos inválidos',
@@ -258,50 +308,227 @@ class ApiRouter {
       });
     }
 
-    if (!UserRoles.all.contains(role)) {
-      return _jsonResponse(400, <String, Object?>{
-        'error': 'Rol inválido',
-        'message': 'El rol especificado no existe en la UDI ESCOM.',
-      });
-    }
-
     final existingEmail = await repository.findUserByEmail(email);
-    if (existingEmail != null) {
+    final existingId = await repository.findUserByIdentifier(identifier);
+
+    if (existingEmail != null && existingEmail.emailVerified) {
       return _jsonResponse(409, <String, Object?>{
         'error': 'Usuario duplicado',
         'message': 'El correo electrónico ya está registrado.',
       });
     }
 
-    final existingId = await repository.findUserByIdentifier(identifier);
-    if (existingId != null) {
+    if (existingId != null && existingId.emailVerified) {
       return _jsonResponse(409, <String, Object?>{
         'error': 'Identificador duplicado',
         'message': 'La boleta o número de empleado ya está registrado.',
       });
     }
 
-    final passwordHash = passwordHasher.hashPassword(password);
-    final created = await repository.createUser(
-      identifier: identifier,
-      fullName: fullName,
-      email: email,
-      passwordHash: passwordHash,
-      role: role,
-      phone: phone,
-    );
+    if (existingEmail != null &&
+        existingId != null &&
+        existingEmail.id != existingId.id) {
+      return _jsonResponse(409, <String, Object?>{
+        'error': 'Identificador en uso',
+        'message':
+            'El correo o identificador coincide con otra solicitud pendiente distinta.',
+      });
+    }
 
-    final token = jwtService.generateToken(
-      userId: created.id,
-      email: created.email,
-      role: created.role,
-      fullName: created.fullName,
-      identifier: created.identifier,
+    final passwordHash = passwordHasher.hashPassword(password);
+    final verificationCode = _generateSixDigitCode();
+    final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 15));
+    final requiresJefeApproval = role == UserRoles.trabajadorUdi;
+
+    final pendingExisting = existingEmail ?? existingId;
+    UserRecord pendingUser;
+    if (pendingExisting != null && !pendingExisting.emailVerified) {
+      final refreshed = await repository.updatePendingRegistration(
+        userId: pendingExisting.id,
+        identifier: identifier,
+        fullName: fullName,
+        email: email,
+        passwordHash: passwordHash,
+        role: role,
+        verificationCode: verificationCode,
+        verificationExpiresAt: expiresAt,
+        phone: phone,
+      );
+      pendingUser = refreshed ?? pendingExisting;
+    } else {
+      pendingUser = await repository.createUser(
+        identifier: identifier,
+        fullName: fullName,
+        email: email,
+        passwordHash: passwordHash,
+        role: role,
+        phone: phone,
+        emailVerified: false,
+        isApproved: !requiresJefeApproval,
+        verificationCode: verificationCode,
+        verificationExpiresAt: expiresAt,
+      );
+    }
+
+    await mailtrapService.sendRegistrationVerificationEmail(
+      email: pendingUser.email,
+      fullName: pendingUser.fullName,
+      verificationCode: verificationCode,
+      role: pendingUser.role,
     );
 
     return _jsonResponse(201, <String, Object?>{
+      'requiresEmailVerification': true,
+      'requiresJefeApproval': requiresJefeApproval,
+      'email': pendingUser.email,
+      'role': pendingUser.role,
+      'user': pendingUser.toSafeJson(),
+      'message':
+          'Hemos enviado un código de verificación de 6 dígitos a ${pendingUser.email}. Ingresa el código para completar tu registro.',
+    });
+  }
+
+  Future<Response> _handleVerifyEmail(Request request) async {
+    final body = await _readJsonBody(request);
+    final email = (body['email'] as String? ?? '').trim().toLowerCase();
+    final code = (body['code'] as String? ?? '').trim();
+
+    if (email.isEmpty || code.length < 4) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Datos incompletos',
+        'message': 'Ingresa tu correo y el código de verificación de 6 dígitos.',
+      });
+    }
+
+    final user = await repository.findUserByEmail(email);
+    if (user == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Solicitud no encontrada',
+        'message': 'No se encontró un registro pendiente para ese correo.',
+      });
+    }
+
+    if (user.emailVerified) {
+      if (!user.isApproved) {
+        return _jsonResponse(200, <String, Object?>{
+          'verified': true,
+          'pendingApproval': true,
+          'user': user.toSafeJson(),
+          'message':
+              'Tu correo ya está verificado. Tu cuenta de Trabajador UDI sigue pendiente de aprobación por el Jefe de la UDI.',
+        });
+      }
+      return _jsonResponse(200, <String, Object?>{
+        'verified': true,
+        'pendingApproval': false,
+        'user': user.toSafeJson(),
+        'message': 'Tu correo ya fue verificado. Puedes iniciar sesión.',
+      });
+    }
+
+    final expectedCode = user.verificationCode;
+    final expiresAt = user.verificationExpiresAt;
+    final now = DateTime.now().toUtc();
+
+    if (expectedCode == null || expectedCode != code) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'INVALID_VERIFICATION_CODE',
+        'message': 'El código de verificación ingresado es incorrecto.',
+      });
+    }
+
+    if (expiresAt != null && now.isAfter(expiresAt)) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'VERIFICATION_CODE_EXPIRED',
+        'message':
+            'El código de verificación ha expirado. Solicita un nuevo código.',
+      });
+    }
+
+    final verifiedUser = await repository.markEmailVerified(user.id) ??
+        user.copyWith(emailVerified: true, clearVerificationCode: true);
+
+    if (!verifiedUser.isApproved) {
+      final jefeEmail =
+          await repository.getPrimaryJefeEmail(config.jefeUdiEmail);
+      final notified =
+          await mailtrapService.sendWorkerApprovalRequestToJefeEmail(
+        worker: verifiedUser,
+        jefeEmailOverride: jefeEmail,
+      );
+      return _jsonResponse(200, <String, Object?>{
+        'verified': true,
+        'pendingApproval': true,
+        'user': verifiedUser.toSafeJson(),
+        'mailtrapNotified': notified,
+        'message':
+            'Correo verificado correctamente. Tu solicitud como Trabajador de la UDI fue enviada al Jefe de la UDI para su aprobación.',
+      });
+    }
+
+    final token = jwtService.generateToken(
+      userId: verifiedUser.id,
+      email: verifiedUser.email,
+      role: verifiedUser.role,
+      fullName: verifiedUser.fullName,
+      identifier: verifiedUser.identifier,
+    );
+    final alert = await repository.getSystemAlert();
+
+    return _jsonResponse(200, <String, Object?>{
+      'verified': true,
+      'pendingApproval': false,
       'token': token,
-      'user': created.toSafeJson(),
+      'user': verifiedUser.toSafeJson(),
+      'systemAlert': alert.toJson(),
+      'message': 'Correo verificado exitosamente. Registro completado.',
+    });
+  }
+
+  Future<Response> _handleResendVerification(Request request) async {
+    final body = await _readJsonBody(request);
+    final email = (body['email'] as String? ?? '').trim().toLowerCase();
+    if (email.isEmpty) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Correo requerido',
+        'message': 'Ingresa el correo electrónico a verificar.',
+      });
+    }
+
+    final user = await repository.findUserByEmail(email);
+    if (user == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Usuario no encontrado',
+        'message': 'No existe un registro pendiente con ese correo.',
+      });
+    }
+
+    if (user.emailVerified) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'Correo ya verificado',
+        'message': 'Este correo electrónico ya fue verificado anteriormente.',
+      });
+    }
+
+    final newCode = _generateSixDigitCode();
+    final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 15));
+    await repository.setVerificationCode(
+      userId: user.id,
+      verificationCode: newCode,
+      verificationExpiresAt: expiresAt,
+    );
+
+    await mailtrapService.sendRegistrationVerificationEmail(
+      email: user.email,
+      fullName: user.fullName,
+      verificationCode: newCode,
+      role: user.role,
+    );
+
+    return _jsonResponse(200, <String, Object?>{
+      'email': user.email,
+      'message':
+          'Se envió un nuevo código de verificación de 6 dígitos a ${user.email}.',
     });
   }
 
@@ -349,6 +576,12 @@ class ApiRouter {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
+    if (claims.role == UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'La cuenta del Jefe de la UDI solo puede modificarse directamente en la base de datos.',
+      );
+    }
+
     final body = await _readJsonBody(request);
     final fullName = body['fullName'] as String?;
     final phone = body['phone'] as String?;
@@ -381,6 +614,92 @@ class ApiRouter {
     final workers = await repository.listUsersByRole(UserRoles.trabajadorUdi);
     return _jsonResponse(200, <String, Object?>{
       'workers': workers.map((w) => w.toSafeJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleListPendingWorkers(Request request) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede consultar las solicitudes pendientes de trabajadores.',
+      );
+    }
+
+    final pending = await repository.listPendingWorkerApprovals();
+    return _jsonResponse(200, <String, Object?>{
+      'pendingWorkers': pending.map((w) => w.toSafeJson()).toList(),
+    });
+  }
+
+  Future<Response> _handleApproveWorker(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede aprobar cuentas de trabajadores de la UDI.',
+      );
+    }
+
+    final target = await repository.findUserById(id);
+    if (target == null || target.role != UserRoles.trabajadorUdi) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Trabajador no encontrado',
+        'message': 'No se encontró la solicitud del trabajador especificado.',
+      });
+    }
+
+    if (!target.emailVerified) {
+      return _jsonResponse(400, <String, Object?>{
+        'error': 'EMAIL_NOT_VERIFIED',
+        'message':
+            'El trabajador aún no ha verificado su correo electrónico; solo se pueden aprobar cuentas verificadas.',
+      });
+    }
+
+    final approved = await repository.approveWorker(id);
+    if (approved == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'No fue posible aprobar la solicitud',
+      });
+    }
+
+    final notified =
+        await mailtrapService.sendWorkerApprovedEmail(worker: approved);
+
+    return _jsonResponse(200, <String, Object?>{
+      'user': approved.toSafeJson(),
+      'mailtrapNotified': notified,
+      'message':
+          'Trabajador ${approved.fullName} aprobado correctamente. Ya puede iniciar sesión.',
+    });
+  }
+
+  Future<Response> _handleRejectWorker(Request request, String id) async {
+    final claims = _authenticate(request);
+    if (claims == null) return _unauthorizedResponse();
+    if (claims.role != UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'Solo el Jefe de la UDI puede rechazar solicitudes de trabajadores de la UDI.',
+      );
+    }
+
+    final target = await repository.findUserById(id);
+    if (target == null ||
+        target.role != UserRoles.trabajadorUdi ||
+        target.isApproved) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Solicitud pendiente no encontrada',
+        'message':
+            'Solo se pueden rechazar solicitudes pendientes de Trabajador UDI.',
+      });
+    }
+
+    final deleted = await repository.deleteUser(id);
+    return _jsonResponse(200, <String, Object?>{
+      'rejected': deleted,
+      'userId': id,
+      'message': 'Solicitud de ${target.fullName} rechazada y eliminada.',
     });
   }
 
@@ -845,6 +1164,12 @@ class ApiRouter {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
 
+    if (claims.role == UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'La cuenta del Jefe de la UDI solo puede administrarse directamente en la base de datos.',
+      );
+    }
+
     final deleted = await repository.deleteUser(claims.userId);
     return _jsonResponse(200, <String, Object?>{
       'deleted': deleted,
@@ -905,6 +1230,18 @@ class ApiRouter {
         'error': 'Rol destino inválido',
         'message': 'El rol debe ser "servicio_social" o "alumno".',
       });
+    }
+
+    final target = await repository.findUserById(id);
+    if (target == null) {
+      return _jsonResponse(404, <String, Object?>{
+        'error': 'Usuario no encontrado',
+      });
+    }
+    if (target.role == UserRoles.jefeUdi) {
+      return _forbiddenResponse(
+        'La cuenta del Jefe de la UDI solo puede modificarse directamente en la base de datos.',
+      );
     }
 
     final updated = await repository.changeUserRole(

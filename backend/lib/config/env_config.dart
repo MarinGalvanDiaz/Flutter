@@ -150,5 +150,5 @@ class EnvConfig {
 
   /// Default Jefe de la UDI notification email.
   String get jefeUdiEmail =>
-      getString('JEFE_UDI_EMAIL', fallback: 'jefe.udi@escom.ipn.mx');
+      getString('JEFE_UDI_EMAIL', fallback: 'galvandiazmarin@gmail.com');
 }

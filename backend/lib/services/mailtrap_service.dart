@@ -188,6 +188,133 @@ class MailtrapService {
     );
   }
 
+  /// Sends a 6-digit registration email verification code via Mailtrap.
+  Future<void> sendRegistrationVerificationEmail({
+    required String email,
+    required String fullName,
+    required String verificationCode,
+    required String role,
+  }) async {
+    final isWorker = role == UserRoles.trabajadorUdi;
+    final roleNote = isWorker
+        ? '<p style="font-size: 13px; color: #334155;">Una vez verificado tu correo, tu solicitud como <strong>Trabajador de la UDI</strong> será enviada al Jefe de la UDI para su aprobación final.</p>'
+        : '<p style="font-size: 13px; color: #334155;">Ingresa este código en la aplicación para activar tu cuenta de inmediato.</p>';
+
+    const subject = '[UDI ESCOM] Código de Verificación de Registro';
+    final htmlBody = '''
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;">
+  <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+    <div style="background: #09184D; color: #ffffff; padding: 20px;">
+      <h2 style="margin: 0;">Pocket UDI · ESCOM IPN</h2>
+      <p style="margin: 4px 0 0; opacity: 0.9;">Verificación de correo electrónico</p>
+    </div>
+    <div style="padding: 24px;">
+      <p>Hola <strong>$fullName</strong>,</p>
+      <p>Para completar tu registro en el Sistema de Gestión de Incidencias de la UDI ESCOM, ingresa el siguiente código de verificación:</p>
+      <div style="margin: 20px 0; padding: 16px; background: #E7EEFF; border-radius: 10px; text-align: center;">
+        <span style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #09184D;">$verificationCode</span>
+      </div>
+      $roleNote
+      <p style="font-size: 12px; color: #64748b;">Este código expira en 15 minutos.</p>
+    </div>
+  </div>
+</body>
+</html>
+''';
+
+    await _dispatchEmail(
+      eventType: 'EMAIL_VERIFICATION',
+      recipients: <String>[email.trim()],
+      subject: subject,
+      htmlBody: htmlBody,
+    );
+  }
+
+  /// Notifies the Jefe de la UDI when a newly registered UDI worker verifies
+  /// their email and awaits approval.
+  Future<List<String>> sendWorkerApprovalRequestToJefeEmail({
+    required UserRecord worker,
+    String? jefeEmailOverride,
+  }) async {
+    final liveConfig = EnvConfig.load();
+    final jefeEmail = (jefeEmailOverride != null &&
+            jefeEmailOverride.trim().isNotEmpty)
+        ? jefeEmailOverride.trim()
+        : liveConfig.jefeUdiEmail;
+
+    final recipients = <String>[jefeEmail];
+    final subject =
+        '[UDI ESCOM] Solicitud de Aprobación de Trabajador UDI - ${worker.fullName}';
+    final htmlBody = '''
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;">
+  <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+    <div style="background: #09184D; color: #ffffff; padding: 20px;">
+      <h2 style="margin: 0;">Jefatura UDI · ESCOM IPN</h2>
+      <p style="margin: 4px 0 0; opacity: 0.9;">Nuevo Trabajador UDI pendiente de aprobación</p>
+    </div>
+    <div style="padding: 24px;">
+      <p>El siguiente trabajador ya verificó su correo electrónico y solicita autorización para acceder como <strong>Trabajador de la UDI</strong>:</p>
+      <table style="width: 100%; border-collapse: collapse; margin: 16px 0;">
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Nombre:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${worker.fullName}</td></tr>
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">No. Empleado:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${worker.identifier}</td></tr>
+        <tr><td style="padding: 8px; font-weight: bold; border-bottom: 1px solid #f1f5f9;">Correo verificado:</td><td style="padding: 8px; border-bottom: 1px solid #f1f5f9;">${worker.email}</td></tr>
+      </table>
+      <p style="font-size: 13px; color: #64748b;">Ingresa a la sección <strong>Usuarios y roles</strong> en Pocket UDI para aprobar o rechazar esta solicitud.</p>
+    </div>
+  </div>
+</body>
+</html>
+''';
+
+    await _dispatchEmail(
+      eventType: 'WORKER_APPROVAL_REQUESTED',
+      recipients: recipients,
+      subject: subject,
+      htmlBody: htmlBody,
+    );
+    return recipients;
+  }
+
+  /// Notifies a UDI worker via Mailtrap once the Jefe de la UDI approves their account.
+  Future<List<String>> sendWorkerApprovedEmail({
+    required UserRecord worker,
+  }) async {
+    final recipients = <String>[worker.email.trim()];
+    const subject = '[UDI ESCOM] Cuenta de Trabajador UDI Aprobada';
+    final htmlBody = '''
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"></head>
+<body style="font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;">
+  <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+    <div style="background: #166534; color: #ffffff; padding: 20px;">
+      <h2 style="margin: 0;">Pocket UDI · ESCOM IPN</h2>
+      <p style="margin: 4px 0 0; opacity: 0.9;">Acceso autorizado por Jefatura UDI</p>
+    </div>
+    <div style="padding: 24px;">
+      <p>Hola <strong>${worker.fullName}</strong>,</p>
+      <p>Tu cuenta como <strong>Trabajador de la UDI</strong> (${worker.identifier}) ha sido aprobada por el Jefe de la UDI. Ya puedes iniciar sesión en la aplicación.</p>
+    </div>
+  </div>
+</body>
+</html>
+''';
+
+    await _dispatchEmail(
+      eventType: 'WORKER_APPROVED',
+      recipients: recipients,
+      subject: subject,
+      htmlBody: htmlBody,
+    );
+    return recipients;
+  }
+
   /// Sends an email notification via Mailtrap to both the Jefe de la UDI and the
   /// Social Service student when the student completes their 480 required hours.
   Future<List<String>> sendSocialServiceHoursCompletedEmails({

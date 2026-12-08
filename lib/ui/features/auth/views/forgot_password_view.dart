@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../view_models/auth_view_model.dart';
 
-/// Password recovery screen dispatching a verification code via Mailtrap (RF1).
+/// Password recovery screen styled after Pocket UDI Figma forms (RF1).
 class ForgotPasswordView extends StatefulWidget {
   /// Creates a [ForgotPasswordView].
   const ForgotPasswordView({
@@ -40,7 +42,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Código enviado a $email vía Mailtrap. Revisa tu bandeja.',
+            'Código enviado a $email. Revisa tu bandeja.',
           ),
         ),
       );
@@ -51,58 +53,82 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Recuperar Contraseña'),
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    const Icon(
-                      Icons.mark_email_read_outlined,
-                      size: 48,
-                      color: Color(0xFF0A3D62),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  PocketScreenHeader(
+                    title: 'Recuperar acceso',
+                    subtitle:
+                        'Te enviaremos un código temporal a tu correo institucional.',
+                    onBack: () => Navigator.of(context).pop(),
+                    trailing: const PocketMascotImage(width: 58, height: 70),
+                  ),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: PocketPillBadge(
+                      label: 'Notificación Mailtrap',
+                      backgroundColor: EscomTheme.softBlue,
+                      textColor: EscomTheme.escomBlue,
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Recuperación vía Mailtrap',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Correo institucional',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: EscomTheme.textPrimary,
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Ingresa tu correo institucional (@escom.ipn.mx o @alumno.ipn.mx) para recibir un código temporal de restablecimiento.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      hintText: 'nombre@alumno.ipn.mx',
                     ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Correo Institucional',
-                        prefixIcon: Icon(Icons.email_outlined),
-                      ),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: EscomTheme.softBlue,
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: _sendReset,
-                      icon: const Icon(Icons.send_rounded),
-                      label: const Text('Enviar Código por Mailtrap'),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Restablecimiento seguro',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: EscomTheme.escomBlue,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'Usa tu cuenta @alumno.ipn.mx o @escom.ipn.mx para recibir las instrucciones.',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            color: EscomTheme.escomBlue,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: _sendReset,
+                    child: const Text('Enviar código de recuperación'),
+                  ),
+                ],
               ),
             ),
           ),

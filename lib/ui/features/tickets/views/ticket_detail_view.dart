@@ -1,20 +1,17 @@
 import 'dart:convert';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 import 'close_ticket_modal.dart';
 
-/// Individual detailed view for a selected ticket (RF2).
-///
-/// Supports:
-/// - Full inspection of metadata, status, problem photo, and resolution photo.
-/// - Edit dialog (RF2 CRUD Update).
-/// - Delete action with mandatory prior user confirmation dialog (RF2 CRUD Delete).
-/// - Role-based assignment and closure actions.
+/// Pocket UDI Ticket Detail screen matching Figma Frames `04 · Detalle del ticket`
+/// and `20 · Detalle · Servicio social` (RF2 CRUD Read/Update/Delete + Closure/Help).
 class TicketDetailView extends StatelessWidget {
   /// Creates a [TicketDetailView].
   const TicketDetailView({
@@ -37,6 +34,18 @@ class TicketDetailView extends StatelessWidget {
     return null;
   }
 
+  String _formatCreatedAt(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final timeStr = DateFormat('HH:mm').format(local);
+    if (local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day) {
+      return 'Creado hoy, $timeStr';
+    }
+    return 'Creado ${DateFormat('dd/MM/yyyy').format(local)}, $timeStr';
+  }
+
   Future<void> _showEditDialog(
     BuildContext context,
     TicketModel ticket,
@@ -50,7 +59,7 @@ class TicketDetailView extends StatelessWidget {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: Text('Editar Reporte ${ticket.folio}'),
+          title: Text('Editar ${ticket.folio}'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -75,7 +84,7 @@ class TicketDetailView extends StatelessWidget {
                   TextField(
                     controller: equipCtrl,
                     decoration:
-                        const InputDecoration(labelText: 'Código de Equipo'),
+                        const InputDecoration(labelText: 'Código de equipo'),
                   ),
                 ],
               ],
@@ -99,7 +108,7 @@ class TicketDetailView extends StatelessWidget {
                   Navigator.of(ctx).pop(ok);
                 }
               },
-              child: const Text('Guardar Cambios'),
+              child: const Text('Guardar'),
             ),
           ],
         );
@@ -108,12 +117,11 @@ class TicketDetailView extends StatelessWidget {
 
     if (saved == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Reporte actualizado correctamente.')),
+        const SnackBar(content: Text('Ticket actualizado correctamente.')),
       );
     }
   }
 
-  /// RF2 CRUD Delete: "borrado con confirmación previa del usuario para prevenir pérdidas accidentales"
   Future<void> _confirmAndDelete(
     BuildContext context,
     TicketModel ticket,
@@ -122,9 +130,9 @@ class TicketDetailView extends StatelessWidget {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: const Text('Confirmar Eliminación'),
+          title: const Text('Eliminar ticket'),
           content: Text(
-            '¿Estás seguro de que deseas eliminar permanentemente el reporte ${ticket.folio}? Esta acción no se puede deshacer.',
+            '¿Deseas eliminar permanentemente el ticket ${ticket.folio}? Esta acción no se puede deshacer.',
           ),
           actions: <Widget>[
             TextButton(
@@ -136,7 +144,7 @@ class TicketDetailView extends StatelessWidget {
                 backgroundColor: EscomTheme.outageAlertRed,
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Sí, Eliminar Reporte'),
+              child: const Text('Eliminar'),
             ),
           ],
         );
@@ -158,15 +166,166 @@ class TicketDetailView extends StatelessWidget {
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (_) => CloseTicketModal(
         ticket: ticket,
         closer: currentUser,
         ticketsViewModel: ticketsViewModel,
         photoService: photoService,
       ),
+    );
+  }
+
+  Future<void> _openSupportRequestSheet(
+    BuildContext context,
+    TicketModel ticket,
+  ) async {
+    final notesCtrl = TextEditingController();
+    final workers = ticketsViewModel.workers;
+    String selectedHelper = workers.isNotEmpty
+        ? '${workers.first.fullName} · Trabajador UDI'
+        : 'Personal de la UDI';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: EscomTheme.canvasGray,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+              ),
+              padding: EdgeInsets.only(
+                left: 24,
+                right: 24,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    PocketScreenHeader(
+                      title: 'Solicitar apoyo',
+                      subtitle: 'Pide colaboración al personal de la UDI.',
+                      onBack: () => Navigator.of(ctx).pop(),
+                    ),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: PocketPillBadge(
+                              label: 'Ticket #${ticket.folio}',
+                              backgroundColor: EscomTheme.softBlue,
+                              textColor: EscomTheme.escomBlue,
+                            ),
+                          ),
+                        ),
+                        const PocketMascotImage(width: 68, height: 84),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Personal de apoyo',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: EscomTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (workers.isNotEmpty)
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedHelper,
+                        isExpanded: true,
+                        items: workers
+                            .map(
+                              (w) => DropdownMenuItem<String>(
+                                value: '${w.fullName} · Trabajador UDI',
+                                child: Text('${w.fullName} · Trabajador UDI'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setSheetState(() => selectedHelper = val);
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      '¿En qué necesitas ayuda?',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: EscomTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: notesCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText:
+                            'Necesito apoyo para revisar la fuente de alimentación del equipo…',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: EscomTheme.softBlue,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Colaboración del equipo',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: EscomTheme.escomBlue,
+                            ),
+                          ),
+                          SizedBox(height: 6),
+                          Text(
+                            'El personal recibirá tu solicitud. El ticket seguirá asignado a ti mientras colaboran.',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              color: EscomTheme.escomBlue,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ElevatedButton(
+                      onPressed: () async {
+                        if (notesCtrl.text.trim().isEmpty) return;
+                        final ok = await ticketsViewModel.requestHelpFromUdi(
+                          ticketId: ticket.id,
+                          requester: currentUser,
+                          notes: '[$selectedHelper] ${notesCtrl.text.trim()}',
+                        );
+                        if (ctx.mounted && ok) {
+                          Navigator.of(ctx).pop();
+                        }
+                      },
+                      child: const Text('Enviar solicitud de apoyo'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -178,298 +337,357 @@ class TicketDetailView extends StatelessWidget {
         final ticket = _findCurrentTicket();
         if (ticket == null) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Detalle de Reporte')),
-            body: const Center(
-              child: Text('El reporte ya no existe o fue eliminado.'),
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    PocketScreenHeader(
+                      title: 'Detalle del ticket',
+                      subtitle: 'El ticket ya no existe o fue eliminado.',
+                      onBack: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              ),
             ),
           );
         }
 
-        final statusColor = EscomTheme.colorForStatus(ticket.status);
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         final canEditOrDelete = currentUser.role == UserRole.jefeUdi ||
             (ticket.createdById == currentUser.id && !ticket.status.isClosed);
+        final folioDisplay =
+            ticket.folio.startsWith('#') ? ticket.folio : '#${ticket.folio}';
+        final isHighPriority = ticket.helpRequested ||
+            (ticket.type == TicketType.malFuncionamiento &&
+                ticket.status == TicketStatus.abierto);
+
+        final locationHeading = ticket.type == TicketType.perdidaCorreo
+            ? 'Cuenta institucional · @alumno.ipn.mx'
+            : <String>[
+                if (ticket.laboratory != null &&
+                    ticket.laboratory!.trim().isNotEmpty)
+                  ticket.laboratory!.trim(),
+                if (ticket.equipmentCode != null &&
+                    ticket.equipmentCode!.trim().isNotEmpty)
+                  ticket.equipmentCode!.trim(),
+              ].join(' · ');
+
+        final trackingTitle = ticket.status.isClosed
+            ? 'Ticket cerrado con evidencia'
+            : (ticket.assignedSocialServiceName != null
+                ? 'En atención por servicio social'
+                : (ticket.assignedWorkerName != null
+                    ? 'Asignado a personal de la UDI'
+                    : 'Reporte recibido'));
+
+        final trackingSubtitle = ticket.status.isClosed
+            ? 'Resuelto por ${ticket.closedByName ?? "personal UDI"}.${ticket.resolutionNotes != null && ticket.resolutionNotes!.isNotEmpty ? " ${ticket.resolutionNotes}" : ""}'
+            : (ticket.assignedSocialServiceName != null
+                ? 'Atendido por ${ticket.assignedSocialServiceName}${ticket.assignedWorkerName != null ? " (supervisa ${ticket.assignedWorkerName})" : ""}.'
+                : (ticket.assignedWorkerName != null
+                    ? 'Responsable asignado: ${ticket.assignedWorkerName}.'
+                    : 'La UDI asignará a alguien para atenderlo.'));
 
         return Scaffold(
-          appBar: AppBar(
-            title: Text('Expediente ${ticket.folio}'),
-            actions: <Widget>[
-              if (canEditOrDelete) ...<Widget>[
-                IconButton(
-                  tooltip: 'Editar reporte',
-                  onPressed: () => _showEditDialog(context, ticket),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: 'Eliminar reporte con confirmación',
-                  onPressed: () => _confirmAndDelete(context, ticket),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ],
-            ],
-          ),
           body: SafeArea(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
+                  constraints: const BoxConstraints(maxWidth: 560),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      // Header Status Card
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                      PocketScreenHeader(
+                        title: 'Detalle del ticket',
+                        subtitle:
+                            '$folioDisplay · ${_formatCreatedAt(ticket.createdAt)}',
+                        onBack: () => Navigator.of(context).pop(),
+                        trailing: canEditOrDelete
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  Text(
-                                    ticket.folio,
-                                    style: const TextStyle(
-                                      fontSize: 19,
-                                      fontWeight: FontWeight.w900,
+                                  IconButton(
+                                    tooltip: 'Editar reporte',
+                                    onPressed: () =>
+                                        _showEditDialog(context, ticket),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
                                       color: EscomTheme.escomBlue,
                                     ),
                                   ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: statusColor.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      ticket.status.label,
-                                      style: TextStyle(
-                                        color: statusColor,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12.5,
-                                      ),
+                                  IconButton(
+                                    tooltip: 'Eliminar reporte',
+                                    onPressed: () =>
+                                        _confirmAndDelete(context, ticket),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      color: EscomTheme.outageAlertRed,
                                     ),
                                   ),
                                 ],
+                              )
+                            : null,
+                      ),
+
+                      // Status & Priority pills + Mascot matching 04 · Detalle del ticket
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: <Widget>[
+                                    PocketPillBadge(
+                                      label: EscomTheme.shortStatusLabel(
+                                        ticket.status,
+                                      ),
+                                      backgroundColor:
+                                          EscomTheme.backgroundForStatus(
+                                        ticket.status,
+                                      ),
+                                      textColor: EscomTheme.colorForStatus(
+                                        ticket.status,
+                                      ),
+                                    ),
+                                    PocketPillBadge(
+                                      label: isHighPriority
+                                          ? 'Prioridad alta'
+                                          : 'Prioridad media',
+                                      backgroundColor: isHighPriority
+                                          ? EscomTheme.highPriorityBg
+                                          : EscomTheme.softBlue,
+                                      textColor: isHighPriority
+                                          ? EscomTheme.ipnGuinda
+                                          : EscomTheme.escomBlue,
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  ticket.title,
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    height: 1.28,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark
+                                        ? Colors.white
+                                        : EscomTheme.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          const PocketMascotImage(width: 76, height: 90),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+
+                      // White rounded-[18px] report card
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color:
+                              isDark ? const Color(0xFF111C44) : Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              locationHeading.isEmpty
+                                  ? ticket.type.label
+                                  : locationHeading,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : EscomTheme.escomBlue,
                               ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              ticket.description,
+                              style: TextStyle(
+                                fontSize: 16,
+                                height: 1.38,
+                                color: isDark
+                                    ? EscomTheme.onNavyMuted
+                                    : EscomTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Reportado por ${ticket.createdByName} (${ticket.createdByBoleta}) · ${ticket.createdByEmail}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: EscomTheme.textSecondary,
+                              ),
+                            ),
+                            if (ticket.helpRequested) ...<Widget>[
                               const SizedBox(height: 10),
-                              Text(
-                                ticket.title,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: EscomTheme.highPriorityBg,
+                                  borderRadius: BorderRadius.circular(10),
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                ticket.description,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  height: 1.4,
+                                child: Text(
+                                  'Apoyo solicitado: ${ticket.helpRequestNotes ?? "Requiere colaboración técnica"}',
+                                  style: const TextStyle(
+                                    color: EscomTheme.ipnGuinda,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 22),
 
-                      // Technical & Student Metadata
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              const Text(
-                                'Información Técnica y Asignación',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const Divider(height: 20),
-                              _DetailRow(
-                                label: 'Categoría:',
-                                value: ticket.type.label,
-                              ),
-                              _DetailRow(
-                                label: 'Alumno Reportante:',
-                                value:
-                                    '${ticket.createdByName} (Boleta: ${ticket.createdByBoleta})',
-                              ),
-                              _DetailRow(
-                                label: 'Correo del Alumno:',
-                                value: ticket.createdByEmail,
-                              ),
-                              if (ticket.laboratory != null)
-                                _DetailRow(
-                                  label: 'Laboratorio / Sala:',
-                                  value: ticket.laboratory!,
-                                ),
-                              if (ticket.equipmentCode != null)
-                                _DetailRow(
-                                  label: 'Código de Equipo:',
-                                  value: ticket.equipmentCode!,
-                                ),
-                              _DetailRow(
-                                label: 'Trabajador UDI:',
-                                value:
-                                    ticket.assignedWorkerName ?? 'Sin asignar',
-                              ),
-                              _DetailRow(
-                                label: 'Servicio Social UDI:',
-                                value: ticket.assignedSocialServiceName ??
-                                    'Sin asignar',
-                              ),
-                              if (ticket.closedByName != null)
-                                _DetailRow(
-                                  label: 'Cerrado por:',
-                                  value:
-                                      '${ticket.closedByName} (${ticket.closedByEmail ?? ""})',
-                                ),
-                              if (ticket.resolutionNotes != null)
-                                _DetailRow(
-                                  label: 'Notas de Cierre:',
-                                  value: ticket.resolutionNotes!,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Optional Problem Photo Card
+                      // Problem Evidence section matching Figma 04 · Detalle del ticket
                       if (ticket.problemPhotoBase64 != null &&
-                          ticket.problemPhotoBase64!.isNotEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(18),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                const Row(
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.photo_camera_back_outlined,
-                                      color: EscomTheme.escomCyan,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Fotografía del Problema (Adjuntada por Alumno)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.memory(
-                                    base64Decode(ticket.problemPhotoBase64!),
-                                    height: 160,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      height: 100,
-                                      color: const Color(0xFFE0F2FE),
-                                      alignment: Alignment.center,
-                                      child: const Text(
-                                        'Evidencia fotográfica del problema registrada',
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                          ticket.problemPhotoBase64!.isNotEmpty) ...<Widget>[
+                        Text(
+                          'Evidencia del problema',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : EscomTheme.escomBlue,
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        _EvidenceFileCard(
+                          fileName:
+                              '${(ticket.equipmentCode ?? "reporte").toLowerCase().replaceAll(" ", "-")}.jpg',
+                          subtitle: 'Foto adjunta por el reportante',
+                          base64Photo: ticket.problemPhotoBase64!,
+                        ),
+                        const SizedBox(height: 22),
+                      ],
 
-                      // Mandatory Resolution Photo Card (when closed)
                       if (ticket.resolutionPhotoBase64 != null &&
-                          ticket.resolutionPhotoBase64!.isNotEmpty)
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(18),
+                          ticket.resolutionPhotoBase64!.isNotEmpty) ...<Widget>[
+                        Text(
+                          'Evidencia de la solución',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : EscomTheme.escomBlue,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        _EvidenceFileCard(
+                          fileName: 'solucion-${ticket.folio.toLowerCase()}.jpg',
+                          subtitle:
+                              'Trabajo verificado · ${ticket.closedByName ?? "UDI ESCOM"}',
+                          base64Photo: ticket.resolutionPhotoBase64!,
+                        ),
+                        const SizedBox(height: 22),
+                      ],
+
+                      // Seguimiento timeline section
+                      Text(
+                        'Seguimiento',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white : EscomTheme.escomBlue,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Container(
+                            margin: const EdgeInsets.only(top: 6),
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: ticket.status.isClosed
+                                  ? EscomTheme.successGreen
+                                  : EscomTheme.escomCyan,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
-                                const Row(
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.verified_rounded,
-                                      color: EscomTheme.successGreen,
-                                    ),
-                                    SizedBox(width: 8),
-                                    Text(
-                                      'Evidencia Fotográfica del Trabajo Terminado',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14,
-                                        color: EscomTheme.successGreen,
-                                      ),
-                                    ),
-                                  ],
+                                Text(
+                                  trackingTitle,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? Colors.white
+                                        : EscomTheme.textPrimary,
+                                  ),
                                 ),
-                                const SizedBox(height: 12),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.memory(
-                                    base64Decode(ticket.resolutionPhotoBase64!),
-                                    height: 160,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      height: 100,
-                                      color: const Color(0xFFDCFCE7),
-                                      alignment: Alignment.center,
-                                      child: const Text(
-                                        'Evidencia fotográfica del trabajo terminado verificada',
-                                      ),
-                                    ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  trackingSubtitle,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    color: EscomTheme.textSecondary,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
 
-                      const SizedBox(height: 16),
-
-                      // Action Buttons for Staff/Social Service if ticket is still open
+                      // Role Action CTAs
                       if (!ticket.status.isClosed &&
                           !ticket.isPendingOfflineSync) ...<Widget>[
                         if (currentUser.role == UserRole.jefeUdi) ...<Widget>[
-                          ElevatedButton.icon(
+                          PocketSoftBlueButton(
+                            label: 'Auto-asignar a elemento UDI',
+                            icon: Icons.bolt_rounded,
                             onPressed: () {
                               ticketsViewModel
                                   .autoAssignSingleTicket(ticket.id);
                             },
-                            icon: const Icon(Icons.bolt_rounded),
-                            label: const Text(
-                              'Mandar a los Elementos (Auto-Asignar por Menor Carga)',
-                            ),
                           ),
                           const SizedBox(height: 10),
                         ],
-                        if (currentUser.role.canCloseTickets)
-                          ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: EscomTheme.successGreen,
-                            ),
+                        if (currentUser.role ==
+                            UserRole.servicioSocial) ...<Widget>[
+                          PocketSoftBlueButton(
+                            label: 'Solicitar apoyo',
+                            onPressed: () =>
+                                _openSupportRequestSheet(context, ticket),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (currentUser.role.canCloseTickets) ...<Widget>[
+                          ElevatedButton(
                             onPressed: () =>
                                 _openCloseTicketModal(context, ticket),
-                            icon: const Icon(Icons.add_a_photo_rounded),
-                            label: const Text(
-                              'Cerrar Reporte (Añadir Foto del Trabajo Terminado)',
-                            ),
+                            child: const Text('Cerrar ticket con foto'),
                           ),
+                          const SizedBox(height: 10),
+                        ],
                       ],
+
+                      PocketSoftBlueButton(
+                        label: 'Volver a mis tickets',
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
                     ],
                   ),
                 ),
@@ -482,36 +700,85 @@ class TicketDetailView extends StatelessWidget {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+class _EvidenceFileCard extends StatelessWidget {
+  const _EvidenceFileCard({
+    required this.fileName,
+    required this.subtitle,
+    required this.base64Photo,
+  });
 
-  final String label;
-  final String value;
+  final String fileName;
+  final String subtitle;
+  final String base64Photo;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF111C44) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          SizedBox(
-            width: 150,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: Color(0xFF64748B),
+          Row(
+            children: <Widget>[
+              const PocketPngIcon(
+                assetPath: 'assets/icons/file.png',
+                fallbackIcon: Icons.insert_drive_file_outlined,
+                size: 24,
               ),
-            ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      fileName,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : EscomTheme.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: EscomTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              base64Decode(base64Photo),
+              height: 150,
+              width: double.infinity,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(
+                height: 76,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: EscomTheme.softBlue,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Evidencia fotográfica registrada en el expediente',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: EscomTheme.escomBlue,
+                  ),
+                ),
               ),
             ),
           ),

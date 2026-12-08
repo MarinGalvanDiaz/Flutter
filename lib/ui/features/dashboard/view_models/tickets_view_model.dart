@@ -30,6 +30,7 @@ class TicketsViewModel extends ChangeNotifier {
   List<TicketModel> _allTickets = <TicketModel>[];
   List<PendingReportModel> _pendingOfflineReports = <PendingReportModel>[];
   List<UserModel> _workers = <UserModel>[];
+  List<UserModel> _pendingWorkerApprovals = <UserModel>[];
   List<UserModel> _socialServiceStudents = <UserModel>[];
   List<UserModel> _allStudentAndSocialServiceUsers = <UserModel>[];
   List<SocialServiceHourModel> _socialServiceHours = <SocialServiceHourModel>[];
@@ -94,6 +95,9 @@ class TicketsViewModel extends ChangeNotifier {
 
   /// Active UDI workers sorted by lowest active ticket count.
   List<UserModel> get workers => _workers;
+
+  /// Verified `trabajador_udi` accounts awaiting approval by Jefe de la UDI.
+  List<UserModel> get pendingWorkerApprovals => _pendingWorkerApprovals;
 
   /// Active Social Service students sorted by lowest active ticket count.
   List<UserModel> get socialServiceStudents => _socialServiceStudents;
@@ -253,6 +257,11 @@ class TicketsViewModel extends ChangeNotifier {
       if (user.role == UserRole.jefeUdi ||
           user.role == UserRole.trabajadorUdi) {
         _workers = await ticketRepository.getWorkers();
+        if (user.role == UserRole.jefeUdi) {
+          _pendingWorkerApprovals = await ticketRepository.getPendingWorkers();
+        } else {
+          _pendingWorkerApprovals = <UserModel>[];
+        }
         _socialServiceStudents =
             await ticketRepository.getSocialServiceStudents();
         _allStudentAndSocialServiceUsers =
@@ -335,7 +344,7 @@ class TicketsViewModel extends ChangeNotifier {
       _allTickets = await ticketRepository.getTicketsForUser(user);
       if (count > 0) {
         _lastFeedbackMessage =
-            'Se sincronizaron $count reporte(s) guardados sin internet y se notificó por Mailtrap al Alumno y al Jefe UDI.';
+            'Se sincronizaron $count reporte(s) guardados sin internet y se notificó por correo al Alumno y al Jefe UDI.';
       }
       return count;
     } finally {
@@ -382,7 +391,7 @@ class TicketsViewModel extends ChangeNotifier {
             'Sin internet: Reporte guardado en SQLite local (${result.ticket.folio}). Se subirá automáticamente al reconectar.';
       } else {
         _lastFeedbackMessage =
-            'Reporte ${result.ticket.folio} levantado. Mailtrap envió correo de recibido a: ${result.notifiedEmails.join(" y ")}.';
+            'Reporte ${result.ticket.folio} levantado. Se envió el correo de recibido a: ${result.notifiedEmails.join(" y ")}.';
       }
       return true;
     } on Object catch (e) {
@@ -615,7 +624,7 @@ class TicketsViewModel extends ChangeNotifier {
       _socialServiceStudents =
           await ticketRepository.getSocialServiceStudents();
       _lastFeedbackMessage =
-          'Ticket ${result.ticket.folio} cerrado con evidencia fotográfica. Mailtrap envió correo a: ${result.notifiedEmails.join(", ")}.';
+          'Ticket ${result.ticket.folio} cerrado con evidencia fotográfica. Se envió un correo a: ${result.notifiedEmails.join(", ")}.';
       return true;
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
@@ -672,6 +681,39 @@ class TicketsViewModel extends ChangeNotifier {
       }
       _lastFeedbackMessage =
           'Tipo de usuario de ${updated.fullName} cambiado a ${newRole.displayName}.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Jefe de la UDI action: Approves a verified `trabajador_udi` registration.
+  Future<bool> approveWorkerRegistration(String workerUserId) async {
+    try {
+      final approved = await ticketRepository.approveWorker(workerUserId);
+      _pendingWorkerApprovals = await ticketRepository.getPendingWorkers();
+      _workers = await ticketRepository.getWorkers();
+      _lastFeedbackMessage =
+          'Solicitud aprobada: ${approved.fullName} ya puede acceder como Trabajador de la UDI.';
+      notifyListeners();
+      return true;
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Jefe de la UDI action: Rejects and removes an unapproved `trabajador_udi` request.
+  Future<bool> rejectWorkerRegistration(UserModel pendingWorker) async {
+    try {
+      await ticketRepository.rejectWorker(pendingWorker.id);
+      _pendingWorkerApprovals = await ticketRepository.getPendingWorkers();
+      _lastFeedbackMessage =
+          'Solicitud de ${pendingWorker.fullName} rechazada.';
       notifyListeners();
       return true;
     } on Object catch (e) {

@@ -103,7 +103,7 @@ class UdiEscomApp extends StatelessWidget {
       listenable: authViewModel,
       builder: (context, _) {
         return MaterialApp(
-          title: 'UDI ESCOM • Gestión de Incidencias',
+          title: 'Pocket UDI • ESCOM',
           debugShowCheckedModeBanner: false,
           theme: EscomTheme.lightTheme,
           darkTheme: EscomTheme.darkTheme,

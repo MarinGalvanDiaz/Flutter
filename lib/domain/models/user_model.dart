@@ -54,6 +54,8 @@ class UserModel {
     required this.role,
     this.phone,
     this.avatarUrl,
+    this.emailVerified = true,
+    this.isApproved = true,
     this.activeAssignedTickets = 0,
   });
 
@@ -78,6 +80,12 @@ class UserModel {
   /// Optional avatar URL or base64 image.
   final String? avatarUrl;
 
+  /// Whether the user has verified their email address with a 6-digit code.
+  final bool emailVerified;
+
+  /// Whether the user's account is approved (required for `trabajador_udi`).
+  final bool isApproved;
+
   /// Number of currently active (non-closed) assigned tickets.
   final int activeAssignedTickets;
 
@@ -91,7 +99,10 @@ class UserModel {
       role: UserRole.fromApi(json['role'] as String? ?? 'alumno'),
       phone: json['phone'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
-      activeAssignedTickets: (json['activeAssignedTickets'] as num?)?.toInt() ?? 0,
+      emailVerified: json['emailVerified'] as bool? ?? true,
+      isApproved: json['isApproved'] as bool? ?? true,
+      activeAssignedTickets:
+          (json['activeAssignedTickets'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -104,26 +115,33 @@ class UserModel {
         'role': role.apiValue,
         'phone': phone,
         'avatarUrl': avatarUrl,
+        'emailVerified': emailVerified,
+        'isApproved': isApproved,
         'activeAssignedTickets': activeAssignedTickets,
       };
 
   /// Returns a new [UserModel] with updated fields.
   UserModel copyWith({
+    String? identifier,
     String? fullName,
     String? email,
     UserRole? role,
     String? phone,
     String? avatarUrl,
+    bool? emailVerified,
+    bool? isApproved,
     int? activeAssignedTickets,
   }) {
     return UserModel(
       id: id,
-      identifier: identifier,
+      identifier: identifier ?? this.identifier,
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       role: role ?? this.role,
       phone: phone ?? this.phone,
       avatarUrl: avatarUrl ?? this.avatarUrl,
+      emailVerified: emailVerified ?? this.emailVerified,
+      isApproved: isApproved ?? this.isApproved,
       activeAssignedTickets:
           activeAssignedTickets ?? this.activeAssignedTickets,
     );

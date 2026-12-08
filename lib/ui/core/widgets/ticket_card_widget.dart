@@ -1,11 +1,14 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/models/ticket_model.dart';
 import '../../../domain/models/user_model.dart';
 import '../theme/escom_theme.dart';
+import 'pocket_udi_widgets.dart';
 
-/// Displays an incidence report card with status badge, category icon,
-/// assignment chain, offline sync badge, and quick action buttons per user role.
+/// Displays an incidence report card matching the Pocket UDI Figma card design:
+/// `#FOLIO` + Priority badge, bold title, location/category subtitle, status pill,
+/// timestamp, and optional quick role actions.
 class TicketCardWidget extends StatelessWidget {
   /// Creates a [TicketCardWidget].
   const TicketCardWidget({
@@ -18,6 +21,7 @@ class TicketCardWidget extends StatelessWidget {
     this.onAssignSocialService,
     this.onRequestHelp,
     this.onCloseTicket,
+    this.showRoleActions = true,
   });
 
   final TicketModel ticket;
@@ -28,293 +32,255 @@ class TicketCardWidget extends StatelessWidget {
   final VoidCallback? onAssignSocialService;
   final VoidCallback? onRequestHelp;
   final VoidCallback? onCloseTicket;
+  final bool showRoleActions;
+
+  String _formatTimestamp(DateTime dt) {
+    final now = DateTime.now();
+    final local = dt.toLocal();
+    final timeStr = DateFormat('HH:mm').format(local);
+    if (local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day) {
+      return 'Hoy · $timeStr';
+    }
+    return '${DateFormat('dd/MM').format(local)} · $timeStr';
+  }
+
+  String _buildLocationSubtitle() {
+    if (ticket.type == TicketType.perdidaCorreo) {
+      return 'Cuenta institucional · ${ticket.createdByName}';
+    }
+    final parts = <String>[];
+    if (ticket.laboratory != null && ticket.laboratory!.trim().isNotEmpty) {
+      parts.add(ticket.laboratory!.trim());
+    }
+    if (ticket.equipmentCode != null &&
+        ticket.equipmentCode!.trim().isNotEmpty) {
+      parts.add(ticket.equipmentCode!.trim());
+    }
+    if (parts.isEmpty) {
+      return ticket.createdByName;
+    }
+    return parts.join(' · ');
+  }
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = EscomTheme.colorForStatus(ticket.status);
-    final isEmailLoss = ticket.type == TicketType.perdidaCorreo;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isHighPriority = ticket.helpRequested ||
+        (ticket.type == TicketType.malFuncionamiento &&
+            ticket.status == TicketStatus.abierto);
+    final priorityLabel = ticket.status.isClosed
+        ? 'Baja'
+        : (isHighPriority ? 'Alta' : 'Media');
+    final priorityBg =
+        isHighPriority ? EscomTheme.highPriorityBg : EscomTheme.softBlue;
+    final priorityFg =
+        isHighPriority ? EscomTheme.ipnGuinda : EscomTheme.escomBlue;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
+    final folioDisplay =
+        ticket.folio.startsWith('#') ? ticket.folio : '#${ticket.folio}';
+
+    final hasActions = showRoleActions &&
+        !ticket.status.isClosed &&
+        !ticket.isPendingOfflineSync &&
+        ((currentUserRole == UserRole.jefeUdi &&
+                (onAutoAssignWorker != null || onManualAssignWorker != null)) ||
+            (currentUserRole.canAssignSocialService &&
+                onAssignSocialService != null) ||
+            (currentUserRole == UserRole.servicioSocial &&
+                onRequestHelp != null) ||
+            (currentUserRole.canCloseTickets && onCloseTicket != null));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: isDark ? const Color(0xFF111C44) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              // Top Row: Folio, Offline Queue Badge, Status Chip
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: EscomTheme.escomBlue.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          ticket.folio,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
-                            color: EscomTheme.escomBlue,
-                          ),
-                        ),
-                      ),
-                      if (ticket.isPendingOfflineSync) ...<Widget>[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: EscomTheme.warningAmber.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.cloud_upload_outlined,
-                                size: 13,
-                                color: EscomTheme.warningAmber,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'Guardado en SQLite (Pendiente de red)',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: EscomTheme.warningAmber,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: statusColor.withValues(alpha: 0.35)),
-                    ),
-                    child: Text(
-                      ticket.status.label,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Title and Type Icon
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: isEmailLoss
-                          ? EscomTheme.ipnGuinda.withValues(alpha: 0.1)
-                          : EscomTheme.escomCyan.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      isEmailLoss
-                          ? Icons.alternate_email_rounded
-                          : Icons.computer_rounded,
-                      color: isEmailLoss
-                          ? EscomTheme.ipnGuinda
-                          : EscomTheme.escomCyan,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          ticket.type.label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: isEmailLoss
-                                ? EscomTheme.ipnGuinda
-                                : EscomTheme.escomCyan,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          ticket.title,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          ticket.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
-                                ?.color
-                                ?.withValues(alpha: 0.75),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Metadata Chips: Student, Lab/Equipment, Photos, Assignments
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: <Widget>[
-                  _MetaChip(
-                    icon: Icons.person_outline_rounded,
-                    label:
-                        '${ticket.createdByName} (${ticket.createdByBoleta})',
-                  ),
-                  if (ticket.laboratory != null &&
-                      ticket.laboratory!.isNotEmpty)
-                    _MetaChip(
-                      icon: Icons.meeting_room_outlined,
-                      label:
-                          '${ticket.laboratory}${ticket.equipmentCode != null ? " • ${ticket.equipmentCode}" : ""}',
-                    ),
-                  if (ticket.problemPhotoBase64 != null &&
-                      ticket.problemPhotoBase64!.isNotEmpty)
-                    const _MetaChip(
-                      icon: Icons.photo_camera_back_outlined,
-                      label: 'Foto del problema',
-                      color: EscomTheme.escomCyan,
-                    ),
-                  if (ticket.assignedWorkerName != null)
-                    _MetaChip(
-                      icon: Icons.engineering_outlined,
-                      label: 'UDI: ${ticket.assignedWorkerName}',
-                      color: EscomTheme.escomBlue,
-                    ),
-                  if (ticket.assignedSocialServiceName != null)
-                    _MetaChip(
-                      icon: Icons.school_outlined,
-                      label: 'S. Social: ${ticket.assignedSocialServiceName}',
-                      color: const Color(0xFF0D9488),
-                    ),
-                  if (ticket.resolutionPhotoBase64 != null &&
-                      ticket.resolutionPhotoBase64!.isNotEmpty)
-                    const _MetaChip(
-                      icon: Icons.verified_rounded,
-                      label: 'Evidencia de cierre adjunta',
-                      color: EscomTheme.successGreen,
-                    ),
-                  if (ticket.helpRequested)
-                    _MetaChip(
-                      icon: Icons.support_agent_rounded,
-                      label:
-                          'Solicita Ayuda UDI: ${ticket.helpRequestNotes ?? "Requiere apoyo técnico"}',
-                      color: EscomTheme.outageAlertRed,
-                    ),
-                ],
-              ),
-
-              // Quick Role Actions for non-closed tickets (<= 3 taps per RNF1)
-              if (!ticket.status.isClosed &&
-                  !ticket.isPendingOfflineSync) ...<Widget>[
-                const Divider(height: 20),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                // Top Row: #Folio (+ offline tag) and Priority Pill
+                Row(
                   children: <Widget>[
-                    // Jefe de la UDI actions: Auto-assign button & Manual assign
-                    if (currentUserRole == UserRole.jefeUdi) ...<Widget>[
-                      if (onAutoAssignWorker != null)
-                        FilledButton.tonalIcon(
-                          onPressed: onAutoAssignWorker,
-                          icon: const Icon(Icons.bolt_rounded, size: 17),
-                          label: const Text('Mandar a elemento (Auto)'),
-                        ),
-                      if (onManualAssignWorker != null)
-                        OutlinedButton.icon(
-                          onPressed: onManualAssignWorker,
-                          icon: const Icon(
-                            Icons.person_add_alt_1_rounded,
-                            size: 16,
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          Text(
+                            folioDisplay,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: isDark
+                                  ? EscomTheme.onNavyMuted
+                                  : EscomTheme.textSecondary,
+                            ),
                           ),
-                          label: const Text('Asignar a Trabajador'),
-                        ),
-                    ],
-
-                    // Trabajador UDI (and Jefe) action: Delegate to Servicio Social
-                    if (currentUserRole.canAssignSocialService &&
-                        onAssignSocialService != null)
-                      OutlinedButton.icon(
-                        onPressed: onAssignSocialService,
-                        icon: const Icon(
-                          Icons.supervisor_account_rounded,
-                          size: 17,
-                        ),
-                        label: const Text('Asignar a Servicio Social'),
+                          if (ticket.isPendingOfflineSync)
+                            const PocketPillBadge(
+                              label: 'SQLite Offline',
+                              backgroundColor: EscomTheme.warningBg,
+                              textColor: EscomTheme.warningAmber,
+                            ),
+                          if (ticket.helpRequested)
+                            const PocketPillBadge(
+                              label: 'Solicita apoyo',
+                              backgroundColor: EscomTheme.highPriorityBg,
+                              textColor: EscomTheme.ipnGuinda,
+                            ),
+                        ],
                       ),
-
-                    // Servicio Social action: Request help from other UDI personnel
-                    if (currentUserRole == UserRole.servicioSocial &&
-                        onRequestHelp != null)
-                      OutlinedButton.icon(
-                        onPressed: onRequestHelp,
-                        icon: const Icon(
-                          Icons.help_outline_rounded,
-                          size: 17,
-                        ),
-                        label: const Text('Solicitar Ayuda UDI'),
-                      ),
-
-                    // Trabajadores, Servicio Social, and Jefe can close with mandatory photo
-                    if (currentUserRole.canCloseTickets &&
-                        onCloseTicket != null)
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: EscomTheme.successGreen,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: onCloseTicket,
-                        icon: const Icon(Icons.add_a_photo_rounded, size: 16),
-                        label: const Text('Cerrar con foto'),
-                      ),
+                    ),
+                    PocketPillBadge(
+                      label: priorityLabel,
+                      backgroundColor: priorityBg,
+                      textColor: priorityFg,
+                    ),
                   ],
                 ),
+                const SizedBox(height: 10),
+
+                // Title
+                Text(
+                  ticket.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18,
+                    height: 1.26,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : EscomTheme.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 5),
+
+                // Location / Account subtitle
+                Text(
+                  _buildLocationSubtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.3,
+                    color: isDark
+                        ? EscomTheme.onNavyMuted
+                        : EscomTheme.textSecondary,
+                  ),
+                ),
+
+                if (ticket.assignedWorkerName != null ||
+                    ticket.assignedSocialServiceName != null) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(
+                    <String>[
+                      if (ticket.assignedWorkerName != null)
+                        'UDI: ${ticket.assignedWorkerName}',
+                      if (ticket.assignedSocialServiceName != null)
+                        'S.S.: ${ticket.assignedSocialServiceName}',
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: isDark
+                          ? EscomTheme.onNavyTag
+                          : EscomTheme.escomCyan,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+
+                // Bottom Row: Status Pill & Timestamp
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    PocketPillBadge(
+                      label: EscomTheme.shortStatusLabel(ticket.status),
+                      backgroundColor:
+                          EscomTheme.backgroundForStatus(ticket.status),
+                      textColor: EscomTheme.colorForStatus(ticket.status),
+                    ),
+                    Text(
+                      _formatTimestamp(ticket.createdAt),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isDark
+                            ? EscomTheme.onNavyMuted
+                            : EscomTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+
+                // Optional Quick Actions for Staff & Social Service
+                if (hasActions) ...<Widget>[
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Divider(height: 1, color: EscomTheme.fieldBorder),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      if (currentUserRole == UserRole.jefeUdi) ...<Widget>[
+                        if (onAutoAssignWorker != null)
+                          _CardActionChip(
+                            label: 'Auto-asignar',
+                            icon: Icons.bolt_rounded,
+                            backgroundColor: EscomTheme.softBlue,
+                            textColor: EscomTheme.escomBlue,
+                            onTap: onAutoAssignWorker!,
+                          ),
+                        if (onManualAssignWorker != null)
+                          _CardActionChip(
+                            label: 'Asignar trabajador',
+                            icon: Icons.person_add_alt_1_rounded,
+                            backgroundColor: EscomTheme.softBlue,
+                            textColor: EscomTheme.escomBlue,
+                            onTap: onManualAssignWorker!,
+                          ),
+                      ],
+                      if (currentUserRole.canAssignSocialService &&
+                          onAssignSocialService != null)
+                        _CardActionChip(
+                          label: 'Delegar S. Social',
+                          icon: Icons.supervisor_account_rounded,
+                          backgroundColor: EscomTheme.softBlue,
+                          textColor: EscomTheme.escomBlue,
+                          onTap: onAssignSocialService!,
+                        ),
+                      if (currentUserRole == UserRole.servicioSocial &&
+                          onRequestHelp != null)
+                        _CardActionChip(
+                          label: 'Solicitar apoyo',
+                          icon: Icons.support_agent_rounded,
+                          backgroundColor: EscomTheme.softBlue,
+                          textColor: EscomTheme.escomBlue,
+                          onTap: onRequestHelp!,
+                        ),
+                      if (currentUserRole.canCloseTickets &&
+                          onCloseTicket != null)
+                        _CardActionChip(
+                          label: 'Cerrar con foto',
+                          icon: Icons.photo_camera_outlined,
+                          backgroundColor: EscomTheme.escomCyan,
+                          textColor: Colors.white,
+                          onTap: onCloseTicket!,
+                        ),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -322,43 +288,47 @@ class TicketCardWidget extends StatelessWidget {
   }
 }
 
-class _MetaChip extends StatelessWidget {
-  const _MetaChip({
-    required this.icon,
+class _CardActionChip extends StatelessWidget {
+  const _CardActionChip({
     required this.label,
-    this.color,
+    required this.icon,
+    required this.backgroundColor,
+    required this.textColor,
+    required this.onTap,
   });
 
-  final IconData icon;
   final String label;
-  final Color? color;
+  final IconData icon;
+  final Color backgroundColor;
+  final Color textColor;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final effectiveColor = color ?? const Color(0xFF475569);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: effectiveColor.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 13.5, color: effectiveColor),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: effectiveColor,
+    return Material(
+      color: backgroundColor,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: 15, color: textColor),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

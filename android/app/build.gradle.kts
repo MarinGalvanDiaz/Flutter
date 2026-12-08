@@ -1,5 +1,3 @@
-import com.flutter.gradle.tasks.CopyFlutterApksTask
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -43,13 +41,6 @@ kotlin {
 
 flutter {
     source = "../.."
-}
-
-// Copia únicamente el APK final a <proyecto>/build/app/outputs/flutter-apk
-// donde `flutter run` y `flutter build apk` lo esperan, manteniendo todos los
-// archivos intermedios (`intermediates/`) fuera de OneDrive.
-tasks.withType<CopyFlutterApksTask>().configureEach {
-    destinationDir.set(file("../../build/app/outputs/flutter-apk"))
 }
 
 dependencies {

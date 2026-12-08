@@ -59,6 +59,10 @@ class UserRecord {
     this.avatarUrl,
     this.phone,
     this.isActive = true,
+    this.emailVerified = true,
+    this.isApproved = true,
+    this.verificationCode,
+    this.verificationExpiresAt,
     this.activeAssignedTickets = 0,
   });
 
@@ -71,10 +75,14 @@ class UserRecord {
   final String? avatarUrl;
   final String? phone;
   final bool isActive;
+  final bool emailVerified;
+  final bool isApproved;
+  final String? verificationCode;
+  final DateTime? verificationExpiresAt;
   final DateTime createdAt;
   final int activeAssignedTickets;
 
-  /// Converts this user to a safe JSON map (excluding [passwordHash]).
+  /// Converts this user to a safe JSON map (excluding [passwordHash] and [verificationCode]).
   Map<String, Object?> toSafeJson() => <String, Object?>{
         'id': id,
         'identifier': identifier,
@@ -84,12 +92,15 @@ class UserRecord {
         'avatarUrl': avatarUrl,
         'phone': phone,
         'isActive': isActive,
+        'emailVerified': emailVerified,
+        'isApproved': isApproved,
         'activeAssignedTickets': activeAssignedTickets,
         'createdAt': createdAt.toUtc().toIso8601String(),
       };
 
   /// Returns a copy with updated fields.
   UserRecord copyWith({
+    String? identifier,
     String? fullName,
     String? email,
     String? passwordHash,
@@ -97,11 +108,16 @@ class UserRecord {
     String? avatarUrl,
     String? phone,
     bool? isActive,
+    bool? emailVerified,
+    bool? isApproved,
+    String? verificationCode,
+    DateTime? verificationExpiresAt,
+    bool clearVerificationCode = false,
     int? activeAssignedTickets,
   }) {
     return UserRecord(
       id: id,
-      identifier: identifier,
+      identifier: identifier ?? this.identifier,
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       passwordHash: passwordHash ?? this.passwordHash,
@@ -109,6 +125,14 @@ class UserRecord {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       phone: phone ?? this.phone,
       isActive: isActive ?? this.isActive,
+      emailVerified: emailVerified ?? this.emailVerified,
+      isApproved: isApproved ?? this.isApproved,
+      verificationCode: clearVerificationCode
+          ? null
+          : (verificationCode ?? this.verificationCode),
+      verificationExpiresAt: clearVerificationCode
+          ? null
+          : (verificationExpiresAt ?? this.verificationExpiresAt),
       createdAt: createdAt,
       activeAssignedTickets:
           activeAssignedTickets ?? this.activeAssignedTickets,

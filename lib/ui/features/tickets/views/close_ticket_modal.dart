@@ -6,20 +6,16 @@ import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Modal bottom sheet requiring a mandatory photo of the finished work to close
-/// a report.
-///
-/// Usable by:
-/// - Alumnos de Servicio Social (`servicio_social`)
-/// - Trabajadores de la UDI (`trabajador_udi`)
-/// - Jefe de la UDI (`jefe_udi`)
-///
-/// When closed, Mailtrap sends notifications to:
-/// 1. The person closing the report (`closer.email`)
-/// 2. The Jefe de la UDI (`AppEnv.jefeUdiEmail`)
-/// 3. The Student who reported it (`ticket.createdByEmail`)
+/// Pocket UDI Ticket Closure bottom sheet / screen matching Figma Frame `06 · Cerrar ticket`:
+/// - Header `"Cerrar ticket"` + `"#FOLIO · Evidencia de solución"`
+/// - Summary card + UDI Mascot
+/// - `"Solución aplicada"` text area
+/// - Dashed soft-blue `"Añadir foto de la solución"` box
+/// - `"Antes de cerrar"` soft-blue confirmation card
+/// - Electric blue `"Confirmar cierre"` CTA
 class CloseTicketModal extends StatefulWidget {
   /// Creates a [CloseTicketModal].
   const CloseTicketModal({
@@ -67,7 +63,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
         _resolutionPhotoBase64!.trim().isEmpty) {
       setState(() {
         _validationError =
-            'Obligatorio: Debes añadir una foto del trabajo terminado antes de cerrar el ticket.';
+            'Debes añadir una fotografía de la solución antes de cerrar el ticket.';
       });
       return;
     }
@@ -84,12 +80,34 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
     }
   }
 
+  String _ticketSubtitle() {
+    if (widget.ticket.type == TicketType.perdidaCorreo) {
+      return 'Cuenta institucional · ${widget.ticket.createdByName}';
+    }
+    return <String>[
+      if (widget.ticket.laboratory != null &&
+          widget.ticket.laboratory!.isNotEmpty)
+        widget.ticket.laboratory!,
+      if (widget.ticket.equipmentCode != null &&
+          widget.ticket.equipmentCode!.isNotEmpty)
+        widget.ticket.equipmentCode!,
+    ].join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final folio = widget.ticket.folio.startsWith('#')
+        ? widget.ticket.folio
+        : '#${widget.ticket.folio}';
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: EscomTheme.canvasGray,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
       padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
+        left: 24,
+        right: 24,
         top: 20,
         bottom: MediaQuery.of(context).viewInsets.bottom + 24,
       ),
@@ -98,147 +116,139 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: EscomTheme.successGreen.withValues(alpha: 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.task_alt_rounded,
-                    color: EscomTheme.successGreen,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'Cerrar Reporte ${widget.ticket.folio}',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const Text(
-                        'Requisito obligatorio: Foto del trabajo terminado',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            PocketScreenHeader(
+              title: 'Cerrar ticket',
+              subtitle: '$folio · Evidencia de solución',
+              onBack: () => Navigator.of(context).pop(false),
             ),
-            const SizedBox(height: 16),
 
-            // Mandatory Photo Picker Box
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _resolutionPhotoBase64 != null
-                    ? EscomTheme.successGreen.withValues(alpha: 0.08)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _validationError != null
-                      ? EscomTheme.outageAlertRed
-                      : (_resolutionPhotoBase64 != null
-                          ? EscomTheme.successGreen
-                          : const Color(0xFFCBD5E1)),
-                  width: 1.5,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Icon(
-                        _resolutionPhotoBase64 != null
-                            ? Icons.check_circle_rounded
-                            : Icons.add_a_photo_outlined,
-                        color: _resolutionPhotoBase64 != null
-                            ? EscomTheme.successGreen
-                            : EscomTheme.escomBlue,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _resolutionPhotoBase64 != null
-                              ? 'Evidencia fotográfica del trabajo terminado lista'
-                              : '1. Captura o selecciona la foto del trabajo terminado (*)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () => _capturePhoto(true),
-                          icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                          label: const Text('Tomar Foto'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _capturePhoto(false),
-                          icon: const Icon(
-                            Icons.photo_library_outlined,
-                            size: 18,
-                          ),
-                          label: const Text('Elegir de Galería'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_resolutionPhotoBase64 != null) ...<Widget>[
-                    const SizedBox(height: 10),
-                    Row(
+            // Ticket summary card + Mascot matching Figma 06 · Cerrar ticket
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: <Widget>[
+                Expanded(
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.memory(
-                            base64Decode(_resolutionPhotoBase64!),
-                            width: 52,
-                            height: 52,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.verified_rounded,
-                              color: EscomTheme.successGreen,
-                              size: 40,
-                            ),
+                        Text(
+                          widget.ticket.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: EscomTheme.textPrimary,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            'Fotografía validada y comprimida para expediente UDI.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: EscomTheme.successGreen,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _ticketSubtitle(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: EscomTheme.textSecondary,
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ],
+                  ),
+                ),
+                const SizedBox(width: 14),
+                const PocketMascotImage(width: 68, height: 82),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            const Text(
+              'Solución aplicada',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: EscomTheme.textPrimary,
               ),
             ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _notesController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText:
+                    'Ej. Se reemplazó el cable de alimentación y se verificó el encendido del equipo.',
+              ),
+            ),
+            const SizedBox(height: 18),
+
+            PocketDashedPhotoBox(
+              title: 'Añadir foto de la solución',
+              subtitle: 'Cámara o galería · JPG, PNG',
+              hasError: _validationError != null,
+              onTapCamera: () => _capturePhoto(true),
+              onTapGallery: () => _capturePhoto(false),
+            ),
+
+            if (_resolutionPhotoBase64 != null) ...<Widget>[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(
+                        base64Decode(_resolutionPhotoBase64!),
+                        width: 48,
+                        height: 48,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.verified_rounded,
+                          color: EscomTheme.successGreen,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'evidencia-solucion.jpg',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                              color: EscomTheme.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            'Fotografía validada para cierre',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: EscomTheme.successGreen,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () =>
+                          setState(() => _resolutionPhotoBase64 = null),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ],
 
             if (_validationError != null) ...<Widget>[
               const SizedBox(height: 8),
@@ -247,72 +257,54 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
                 style: const TextStyle(
                   color: EscomTheme.outageAlertRed,
                   fontWeight: FontWeight.w700,
-                  fontSize: 12.5,
+                  fontSize: 13,
                 ),
               ),
             ],
+            const SizedBox(height: 16),
 
-            const SizedBox(height: 14),
-            TextField(
-              controller: _notesController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Notas del trabajo realizado (Opcional)',
-                hintText:
-                    'Ej. Se reemplazó cable de red / Se restableció cuenta institucional...',
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Mailtrap 3-recipient preview
+            // "Antes de cerrar" soft-blue notice from Figma 06 · Cerrar ticket
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(12),
+                color: EscomTheme.softBlue,
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Row(
-                    children: <Widget>[
-                      Icon(
-                        Icons.outgoing_mail,
-                        size: 18,
-                        color: EscomTheme.escomBlue,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Notificación Automática Mailtrap (3 Destinatarios):',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
+                  const Text(
+                    'Antes de cerrar',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: EscomTheme.escomBlue,
+                    ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Confirma que el problema está resuelto. La fotografía es obligatoria.',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      color: EscomTheme.escomBlue,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Text(
-                    '• Quien cierra: ${widget.closer.email}\n'
-                    '• Jefe de la UDI: ${AppEnv.jefeUdiEmail}\n'
-                    '• Alumno reportante: ${widget.ticket.createdByEmail}',
+                    'Notificación por correo: ${widget.closer.email}, ${AppEnv.jefeUdiEmail} y ${widget.ticket.createdByEmail}',
                     style: const TextStyle(
-                      fontSize: 11.5,
-                      color: Color(0xFF475569),
+                      fontSize: 12,
+                      color: EscomTheme.textSecondary,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
 
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: EscomTheme.successGreen,
-              ),
+            ElevatedButton(
               onPressed: _confirmClose,
-              icon: const Icon(Icons.check_circle_outline_rounded),
-              label: const Text('Cerrar Reporte y Enviar Correos Mailtrap'),
+              child: const Text('Confirmar cierre'),
             ),
           ],
         ),

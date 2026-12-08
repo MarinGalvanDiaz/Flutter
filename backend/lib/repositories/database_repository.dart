@@ -27,7 +27,40 @@ abstract class DatabaseRepository {
     required String role,
     String? phone,
     String? avatarUrl,
+    bool emailVerified = true,
+    bool isApproved = true,
+    String? verificationCode,
+    DateTime? verificationExpiresAt,
   });
+
+  /// Refreshes an unverified user record when they re-submit registration.
+  Future<UserRecord?> updatePendingRegistration({
+    required String userId,
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+    String? phone,
+  });
+
+  /// Stores a new 6-digit email verification code for an unverified user.
+  Future<UserRecord?> setVerificationCode({
+    required String userId,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+  });
+
+  /// Marks a user's email as verified and clears their verification code.
+  Future<UserRecord?> markEmailVerified(String userId);
+
+  /// Lists `trabajador_udi` accounts that have verified their email and await Jefe approval.
+  Future<List<UserRecord>> listPendingWorkerApprovals();
+
+  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  Future<UserRecord?> approveWorker(String userId);
 
   /// Updates profile attributes for an existing user (RF1).
   Future<UserRecord?> updateUserProfile({
@@ -346,6 +379,13 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     ''');
 
     await _db.execute('''
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS is_approved BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_code VARCHAR(16);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ;
+    ''');
+
+    await _db.execute('''
       ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS designated_hours_worker_id VARCHAR(64);
       ALTER TABLE system_alerts ADD COLUMN IF NOT EXISTS designated_hours_worker_name VARCHAR(150);
     ''');
@@ -389,23 +429,6 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       );
     ''');
 
-    await _db.execute('''
-      INSERT INTO system_alerts (
-        id, internet_outage_active, outage_message,
-        designated_hours_worker_id, designated_hours_worker_name
-      )
-      VALUES (
-        1,
-        FALSE,
-        'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
-        'usr_trab_1',
-        'Ing. Carlos Méndez (Trabajador UDI)'
-      )
-      ON CONFLICT (id) DO UPDATE
-      SET designated_hours_worker_id = COALESCE(system_alerts.designated_hours_worker_id, 'usr_trab_1'),
-          designated_hours_worker_name = COALESCE(system_alerts.designated_hours_worker_name, 'Ing. Carlos Méndez (Trabajador UDI)');
-    ''');
-
     final countRes = await _db.query('SELECT COUNT(*) FROM users');
     final userCount = (countRes.first.first as num?)?.toInt() ?? 0;
     if (userCount == 0) {
@@ -415,8 +438,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         <String, String>{
           'id': 'usr_jefe_1',
           'identifier': 'EMP-UDI-001',
-          'fullName': 'M. en C. Roberto Salazar (Jefe UDI)',
-          'email': 'jefe.udi@escom.ipn.mx',
+          'fullName': 'José Fausto Romero Lujambio',
+          'email': 'galvandiazmarin@gmail.com',
           'role': UserRoles.jefeUdi,
           'phone': '5557296000 ext 52001',
         },
@@ -465,8 +488,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       for (final u in seedUsers) {
         await _db.query(
           '''
-          INSERT INTO users (id, identifier, full_name, email, password_hash, role, phone, created_at, updated_at)
-          VALUES (@id, @identifier, @fullName, @email, @hash, @role, @phone, NOW(), NOW())
+          INSERT INTO users (id, identifier, full_name, email, password_hash, role, phone, email_verified, is_approved, created_at, updated_at)
+          VALUES (@id, @identifier, @fullName, @email, @hash, @role, @phone, TRUE, TRUE, NOW(), NOW())
           ON CONFLICT (id) DO NOTHING
           ''',
           substitutionValues: <String, Object?>{
@@ -481,6 +504,46 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         );
       }
     }
+
+    // Ensure the database-managed Jefe de la UDI account reflects the official identity.
+    await _db.execute('''
+      UPDATE users
+      SET full_name = 'José Fausto Romero Lujambio',
+          email = 'galvandiazmarin@gmail.com',
+          email_verified = TRUE,
+          is_approved = TRUE,
+          updated_at = NOW()
+      WHERE role = 'jefe_udi'
+        AND (id = 'usr_jefe_1' OR LOWER(email) = 'jefe.udi@escom.ipn.mx');
+    ''');
+
+    final hasTrab1Res = await _db.query(
+      "SELECT COUNT(*) FROM users WHERE id = 'usr_trab_1'",
+    );
+    final hasTrab1 = ((hasTrab1Res.first.first as num?)?.toInt() ?? 0) > 0;
+
+    await _db.query(
+      '''
+      INSERT INTO system_alerts (
+        id, internet_outage_active, outage_message,
+        designated_hours_worker_id, designated_hours_worker_name
+      )
+      VALUES (
+        1,
+        FALSE,
+        'Existe una falla global en el servicio de internet de la ESCOM. La Unidad de Informática ya trabaja en resolverla; por favor evita levantar reportes duplicados de red.',
+        @workerId,
+        @workerName
+      )
+      ON CONFLICT (id) DO UPDATE
+      SET designated_hours_worker_id = COALESCE(system_alerts.designated_hours_worker_id, @workerId),
+          designated_hours_worker_name = COALESCE(system_alerts.designated_hours_worker_name, @workerName)
+      ''',
+      substitutionValues: <String, Object?>{
+        'workerId': hasTrab1 ? 'usr_trab_1' : null,
+        'workerName': hasTrab1 ? 'Ing. Carlos Méndez (Trabajador UDI)' : null,
+      },
+    );
   }
 
   @override
@@ -543,13 +606,25 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     required String role,
     String? phone,
     String? avatarUrl,
+    bool emailVerified = true,
+    bool isApproved = true,
+    String? verificationCode,
+    DateTime? verificationExpiresAt,
   }) async {
     final id = 'usr_${DateTime.now().microsecondsSinceEpoch}';
     final now = DateTime.now().toUtc();
     await _db.query(
       '''
-      INSERT INTO users (id, identifier, full_name, email, password_hash, role, phone, avatar_url, created_at, updated_at)
-      VALUES (@id, @identifier, @fullName, @email, @passwordHash, @role, @phone, @avatarUrl, @now, @now)
+      INSERT INTO users (
+        id, identifier, full_name, email, password_hash, role, phone, avatar_url,
+        email_verified, is_approved, verification_code, verification_expires_at,
+        created_at, updated_at
+      )
+      VALUES (
+        @id, @identifier, @fullName, @email, @passwordHash, @role, @phone, @avatarUrl,
+        @emailVerified, @isApproved, @verificationCode, @verificationExpiresAt,
+        @now, @now
+      )
       ''',
       substitutionValues: <String, Object?>{
         'id': id,
@@ -560,6 +635,10 @@ class PostgresDatabaseRepository implements DatabaseRepository {
         'role': role,
         'phone': phone,
         'avatarUrl': avatarUrl,
+        'emailVerified': emailVerified,
+        'isApproved': isApproved,
+        'verificationCode': verificationCode,
+        'verificationExpiresAt': verificationExpiresAt?.toUtc(),
         'now': now,
       },
     );
@@ -572,8 +651,128 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       role: role,
       phone: phone,
       avatarUrl: avatarUrl,
+      emailVerified: emailVerified,
+      isApproved: isApproved,
+      verificationCode: verificationCode,
+      verificationExpiresAt: verificationExpiresAt?.toUtc(),
       createdAt: now,
     );
+  }
+
+  @override
+  Future<UserRecord?> updatePendingRegistration({
+    required String userId,
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+    String? phone,
+  }) async {
+    final isApproved = role != UserRoles.trabajadorUdi;
+    await _db.query(
+      '''
+      UPDATE users
+      SET identifier = @identifier,
+          full_name = @fullName,
+          email = @email,
+          password_hash = @passwordHash,
+          role = @role,
+          phone = @phone,
+          email_verified = FALSE,
+          is_approved = @isApproved,
+          verification_code = @verificationCode,
+          verification_expires_at = @verificationExpiresAt,
+          updated_at = NOW()
+      WHERE id = @id AND email_verified = FALSE
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': userId,
+        'identifier': identifier.trim(),
+        'fullName': fullName.trim(),
+        'email': email.trim().toLowerCase(),
+        'passwordHash': passwordHash,
+        'role': role,
+        'phone': phone,
+        'isApproved': isApproved,
+        'verificationCode': verificationCode,
+        'verificationExpiresAt': verificationExpiresAt.toUtc(),
+      },
+    );
+    return findUserById(userId);
+  }
+
+  @override
+  Future<UserRecord?> setVerificationCode({
+    required String userId,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+  }) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET verification_code = @code,
+          verification_expires_at = @expiresAt,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{
+        'id': userId,
+        'code': verificationCode,
+        'expiresAt': verificationExpiresAt.toUtc(),
+      },
+    );
+    return findUserById(userId);
+  }
+
+  @override
+  Future<UserRecord?> markEmailVerified(String userId) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET email_verified = TRUE,
+          verification_code = NULL,
+          verification_expires_at = NULL,
+          updated_at = NOW()
+      WHERE id = @id
+      ''',
+      substitutionValues: <String, Object?>{'id': userId},
+    );
+    return findUserById(userId);
+  }
+
+  @override
+  Future<List<UserRecord>> listPendingWorkerApprovals() async {
+    final rows = await _db.mappedResultsQuery(
+      '''
+      SELECT u.*, 0 AS active_count
+      FROM users u
+      WHERE u.role = 'trabajador_udi'
+        AND u.is_active = TRUE
+        AND u.email_verified = TRUE
+        AND u.is_approved = FALSE
+      ORDER BY u.created_at ASC
+      ''',
+    );
+    return rows.map(_mapUserRow).toList();
+  }
+
+  @override
+  Future<UserRecord?> approveWorker(String userId) async {
+    await _db.query(
+      '''
+      UPDATE users
+      SET is_approved = TRUE,
+          updated_at = NOW()
+      WHERE id = @id
+        AND role = 'trabajador_udi'
+        AND email_verified = TRUE
+      ''',
+      substitutionValues: <String, Object?>{'id': userId},
+    );
+    return findUserById(userId);
   }
 
   @override
@@ -625,7 +824,10 @@ class PostgresDatabaseRepository implements DatabaseRepository {
          WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
            AND t.status <> 'cerrado') AS active_count
       FROM users u
-      WHERE u.role = @role AND u.is_active = TRUE
+      WHERE u.role = @role
+        AND u.is_active = TRUE
+        AND u.email_verified = TRUE
+        AND u.is_approved = TRUE
       ORDER BY active_count ASC, u.full_name ASC
       ''',
       substitutionValues: <String, Object?>{'role': role},
@@ -1100,6 +1302,11 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       avatarUrl: u['avatar_url'] as String?,
       phone: u['phone'] as String?,
       isActive: u['is_active'] as bool? ?? true,
+      emailVerified: u['email_verified'] as bool? ?? true,
+      isApproved: u['is_approved'] as bool? ?? true,
+      verificationCode: u['verification_code'] as String?,
+      verificationExpiresAt:
+          (u['verification_expires_at'] as DateTime?)?.toUtc(),
       createdAt: (u['created_at'] as DateTime?)?.toUtc() ??
           DateTime.now().toUtc(),
       activeAssignedTickets: activeCount,
@@ -1186,7 +1393,10 @@ class PostgresDatabaseRepository implements DatabaseRepository {
                WHERE (t.assigned_worker_id = u.id OR t.assigned_social_service_id = u.id)
                  AND t.status <> 'cerrado') AS active_count
             FROM users u
-            WHERE u.role IN ('alumno', 'servicio_social') AND u.is_active = TRUE
+            WHERE u.role IN ('alumno', 'servicio_social')
+              AND u.is_active = TRUE
+              AND u.email_verified = TRUE
+              AND u.is_approved = TRUE
             ORDER BY u.role DESC, u.full_name ASC
             '''
           : '''
@@ -1197,6 +1407,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
             FROM users u
             WHERE u.role IN ('alumno', 'servicio_social')
               AND u.is_active = TRUE
+              AND u.email_verified = TRUE
+              AND u.is_approved = TRUE
               AND (LOWER(u.full_name) LIKE @q OR LOWER(u.identifier) LIKE @q OR LOWER(u.email) LIKE @q)
             ORDER BY u.role DESC, u.full_name ASC
             ''',
@@ -1558,8 +1770,8 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       UserRecord(
         id: 'usr_jefe_1',
         identifier: 'EMP-UDI-001',
-        fullName: 'M. en C. Roberto Salazar (Jefe UDI)',
-        email: 'jefe.udi@escom.ipn.mx',
+        fullName: 'José Fausto Romero Lujambio',
+        email: 'galvandiazmarin@gmail.com',
         passwordHash: defaultPassHash,
         role: UserRoles.jefeUdi,
         phone: '5557296000 ext 52001',
@@ -1729,8 +1941,13 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     required String role,
     String? phone,
     String? avatarUrl,
+    bool emailVerified = true,
+    bool isApproved = true,
+    String? verificationCode,
+    DateTime? verificationExpiresAt,
   }) async {
-    final id = 'usr_${_usersById.length + 1}_${DateTime.now().millisecondsSinceEpoch}';
+    final id =
+        'usr_${_usersById.length + 1}_${DateTime.now().millisecondsSinceEpoch}';
     final user = UserRecord(
       id: id,
       identifier: identifier.trim(),
@@ -1740,10 +1957,99 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       role: role,
       phone: phone,
       avatarUrl: avatarUrl,
+      emailVerified: emailVerified,
+      isApproved: isApproved,
+      verificationCode: verificationCode,
+      verificationExpiresAt: verificationExpiresAt?.toUtc(),
       createdAt: DateTime.now().toUtc(),
     );
     _usersById[id] = user;
     return user;
+  }
+
+  @override
+  Future<UserRecord?> updatePendingRegistration({
+    required String userId,
+    required String identifier,
+    required String fullName,
+    required String email,
+    required String passwordHash,
+    required String role,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+    String? phone,
+  }) async {
+    final existing = _usersById[userId];
+    if (existing == null || existing.emailVerified) return null;
+    final updated = existing.copyWith(
+      identifier: identifier.trim(),
+      fullName: fullName.trim(),
+      email: email.trim().toLowerCase(),
+      passwordHash: passwordHash,
+      role: role,
+      phone: phone,
+      emailVerified: false,
+      isApproved: role != UserRoles.trabajadorUdi,
+      verificationCode: verificationCode,
+      verificationExpiresAt: verificationExpiresAt.toUtc(),
+    );
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<UserRecord?> setVerificationCode({
+    required String userId,
+    required String verificationCode,
+    required DateTime verificationExpiresAt,
+  }) async {
+    final existing = _usersById[userId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      verificationCode: verificationCode,
+      verificationExpiresAt: verificationExpiresAt.toUtc(),
+    );
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<UserRecord?> markEmailVerified(String userId) async {
+    final existing = _usersById[userId];
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      emailVerified: true,
+      clearVerificationCode: true,
+    );
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
+  }
+
+  @override
+  Future<List<UserRecord>> listPendingWorkerApprovals() async {
+    return _usersById.values
+        .where(
+          (u) =>
+              u.isActive &&
+              u.role == UserRoles.trabajadorUdi &&
+              u.emailVerified &&
+              !u.isApproved,
+        )
+        .map(_withLiveTicketCount)
+        .toList();
+  }
+
+  @override
+  Future<UserRecord?> approveWorker(String userId) async {
+    final existing = _usersById[userId];
+    if (existing == null ||
+        existing.role != UserRoles.trabajadorUdi ||
+        !existing.emailVerified) {
+      return null;
+    }
+    final updated = existing.copyWith(isApproved: true);
+    _usersById[userId] = updated;
+    return _withLiveTicketCount(updated);
   }
 
   @override
@@ -1769,7 +2075,9 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   @override
   Future<List<UserRecord>> listUsersByRole(String role) async {
     final list = _usersById.values
-        .where((u) => u.isActive && u.role == role)
+        .where(
+          (u) => u.isActive && u.role == role && u.emailVerified && u.isApproved,
+        )
         .map(_withLiveTicketCount)
         .toList();
     list.sort((a, b) {
@@ -2140,7 +2448,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     final q = searchQuery?.trim().toLowerCase() ?? '';
     return _usersById.values
         .where((u) {
-          if (!u.isActive) return false;
+          if (!u.isActive || !u.emailVerified || !u.isApproved) return false;
           if (u.role != UserRoles.alumno &&
               u.role != UserRoles.servicioSocial) {
             return false;

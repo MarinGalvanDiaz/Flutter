@@ -250,6 +250,16 @@ class TicketRepository {
   /// Lists active UDI workers with their current active ticket counts.
   Future<List<UserModel>> getWorkers() => apiClient.fetchWorkers();
 
+  /// Lists `trabajador_udi` accounts that verified their email and await Jefe approval.
+  Future<List<UserModel>> getPendingWorkers() => apiClient.fetchPendingWorkers();
+
+  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  Future<UserModel> approveWorker(String userId) =>
+      apiClient.approveWorker(userId);
+
+  /// Rejects and deletes an unapproved `trabajador_udi` request (`jefe_udi` action).
+  Future<void> rejectWorker(String userId) => apiClient.rejectWorker(userId);
+
   /// Lists active Social Service students with their current active ticket counts.
   Future<List<UserModel>> getSocialServiceStudents() =>
       apiClient.fetchSocialServiceStudents();

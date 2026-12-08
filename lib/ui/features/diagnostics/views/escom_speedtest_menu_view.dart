@@ -5,20 +5,20 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../../../domain/models/udi_operations_models.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 
-/// Dedicated diagnostic menu embedding the official ESCOM Speedtest
-/// (`https://udi.escom.ipn.mx/speedtest`) inside an embedded WebView ("iframe").
-///
-/// Accessible to Jefe de la UDI, Trabajadores de la UDI, and Alumnos de
-/// Servicio Social (strictly excluded for regular ESCOM students).
+/// Pocket UDI embedded ESCOM Speedtest (`https://udi.escom.ipn.mx/speedtest`)
+/// accessible to Jefe UDI, Trabajadores UDI, and Servicio Social.
 class EscomSpeedtestMenuView extends StatefulWidget {
   /// Creates an [EscomSpeedtestMenuView].
   const EscomSpeedtestMenuView({
     super.key,
     required this.currentUser,
+    this.onBack,
   });
 
   final UserModel currentUser;
+  final VoidCallback? onBack;
 
   @override
   State<EscomSpeedtestMenuView> createState() => _EscomSpeedtestMenuViewState();
@@ -95,63 +95,26 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
     }
 
     return Padding(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // Header Toolbar ("iframe" address & reload controls)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: EscomTheme.escomBlue.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.speed_rounded,
-                      color: EscomTheme.escomBlue,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'Diagnóstico de Red • Speedtest ESCOM',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
-                        ),
-                        Text(
-                          EscomCatalog.speedtestUrl,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: Color(0xFF64748B),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Recargar Speedtest ESCOM',
-                    onPressed: _reloadSpeedtest,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
+          PocketScreenHeader(
+            title: 'Speedtest ESCOM',
+            subtitle: EscomCatalog.speedtestUrl,
+            onBack: widget.onBack,
+            trailing: IconButton(
+              tooltip: 'Recargar Speedtest',
+              onPressed: _reloadSpeedtest,
+              icon: const Icon(
+                Icons.refresh_rounded,
+                color: EscomTheme.escomBlue,
               ),
             ),
           ),
           if (_progress > 0 && _progress < 100)
             Padding(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(bottom: 8),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(
@@ -161,17 +124,13 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
                 ),
               ),
             ),
-          const SizedBox(height: 10),
-
-          // Embedded WebView ("iframe" container)
           Expanded(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: Container(
                 decoration: BoxDecoration(
-                  color: Theme.of(context).cardColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
                 ),
                 child: !_webViewSupported || _controller == null
                     ? _buildFallbackNotice(
@@ -182,7 +141,7 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
                           WebViewWidget(controller: _controller!),
                           if (_webErrorDescription != null)
                             _buildFallbackNotice(
-                              'No se pudo establecer enlace directo con ${EscomCatalog.speedtestUrl} ($_webErrorDescription).\n\nVerifica estar conectado a la red institucional de la ESCOM-IPN y presiona Recargar.',
+                              'No se pudo establecer enlace directo con ${EscomCatalog.speedtestUrl} ($_webErrorDescription).\n\nVerifica estar conectado a la red institucional de la ESCOM-IPN.',
                             ),
                         ],
                       ),
@@ -196,23 +155,20 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
 
   Widget _buildFallbackNotice(String message) {
     return Container(
-      color: Theme.of(context).cardColor,
+      color: Colors.white,
       padding: const EdgeInsets.all(24),
       alignment: Alignment.center,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(
-            Icons.router_outlined,
-            size: 48,
-            color: EscomTheme.escomBlue,
-          ),
+          const PocketMascotImage(width: 76, height: 92),
           const SizedBox(height: 12),
           const Text(
             'Servidor Speedtest UDI ESCOM',
             style: TextStyle(
               fontWeight: FontWeight.w800,
-              fontSize: 16,
+              fontSize: 18,
+              color: EscomTheme.escomBlue,
             ),
           ),
           const SizedBox(height: 8),
@@ -220,15 +176,14 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
             message,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 13,
-              color: Color(0xFF475569),
+              fontSize: 14,
+              color: EscomTheme.textSecondary,
             ),
           ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
+          const SizedBox(height: 18),
+          ElevatedButton(
             onPressed: _reloadSpeedtest,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Reintentar Conexión'),
+            child: const Text('Reintentar conexión'),
           ),
         ],
       ),

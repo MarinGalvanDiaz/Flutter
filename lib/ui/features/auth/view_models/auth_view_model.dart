@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/repositories/auth_repository.dart';
+import '../../../../data/services/api_client_service.dart';
 import '../../../../domain/models/user_model.dart';
 
-/// MVVM ViewModel for user authentication, session control, password recovery,
-/// and profile preferences (RF1).
+/// MVVM ViewModel for user authentication, session control, email verification,
+/// password recovery, and profile preferences (RF1).
 class AuthViewModel extends ChangeNotifier {
   /// Creates an [AuthViewModel].
   AuthViewModel({required this.authRepository});
@@ -15,6 +16,7 @@ class AuthViewModel extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   String? _infoMessage;
+  String? _pendingVerificationEmail;
   ThemeMode _themeMode = ThemeMode.light;
 
   /// Currently authenticated user.
@@ -31,6 +33,9 @@ class AuthViewModel extends ChangeNotifier {
 
   /// Latest informational confirmation message, if any.
   String? get infoMessage => _infoMessage;
+
+  /// Email awaiting 6-digit verification if the user tried to sign in before verifying.
+  String? get pendingVerificationEmail => _pendingVerificationEmail;
 
   /// Active theme preference (Light / Dark mode in RF1 Profile Preferences).
   ThemeMode get themeMode => _themeMode;
@@ -57,6 +62,7 @@ class AuthViewModel extends ChangeNotifier {
     _isLoading = true;
     _errorMessage = null;
     _infoMessage = null;
+    _pendingVerificationEmail = null;
     notifyListeners();
 
     try {
@@ -66,6 +72,10 @@ class AuthViewModel extends ChangeNotifier {
       );
       _currentUser = result.user;
       return true;
+    } on EmailVerificationRequiredException catch (e) {
+      _pendingVerificationEmail = e.email;
+      _errorMessage = e.message;
+      return false;
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
       return false;
@@ -75,8 +85,9 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Registers a new user account with a BCrypt-hashed password.
-  Future<bool> register({
+  /// Step 1 of Registration: Submits user data and sends a 6-digit verification code by email.
+  Future<({bool sent, bool requiresJefeApproval, String? email})>
+      requestRegistration({
     required String identifier,
     required String fullName,
     required String email,
@@ -86,10 +97,11 @@ class AuthViewModel extends ChangeNotifier {
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    _infoMessage = null;
     notifyListeners();
 
     try {
-      final user = await authRepository.register(
+      final result = await authRepository.requestRegistration(
         identifier: identifier,
         fullName: fullName,
         email: email,
@@ -97,7 +109,71 @@ class AuthViewModel extends ChangeNotifier {
         role: role,
         phone: phone,
       );
-      _currentUser = user;
+      _pendingVerificationEmail = result.email;
+      _infoMessage = result.message;
+      return (
+        sent: true,
+        requiresJefeApproval: result.requiresJefeApproval,
+        email: result.email,
+      );
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return (sent: false, requiresJefeApproval: false, email: null);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Step 2 of Registration: Verifies the 6-digit code sent by email.
+  ///
+  /// Returns `verified: true, pendingApproval: false` (and authenticates immediately)
+  /// for `alumno`, or `verified: true, pendingApproval: true` for `trabajador_udi`.
+  Future<({bool verified, bool pendingApproval, String? message})>
+      verifyEmailCode({
+    required String email,
+    required String code,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await authRepository.verifyRegistrationEmail(
+        email: email,
+        code: code,
+      );
+      _pendingVerificationEmail = null;
+      if (!result.pendingApproval) {
+        _currentUser = result.user;
+      } else {
+        _infoMessage = result.message;
+      }
+      return (
+        verified: true,
+        pendingApproval: result.pendingApproval,
+        message: result.message,
+      );
+    } on Object catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return (verified: false, pendingApproval: false, message: null);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Resends a new 6-digit verification code to [email].
+  Future<bool> resendVerificationCode(String email) async {
+    _isLoading = true;
+    _errorMessage = null;
+    _infoMessage = null;
+    notifyListeners();
+
+    try {
+      final msg = await authRepository.resendVerificationCode(email);
+      _infoMessage = msg;
       return true;
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
@@ -149,7 +225,7 @@ class AuthViewModel extends ChangeNotifier {
     try {
       await authRepository.requestPasswordReset(email);
       _infoMessage =
-          'Se envió el código de recuperación a $email mediante Mailtrap.';
+          'Se envió el código de recuperación a $email.';
       return true;
     } on Object catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');

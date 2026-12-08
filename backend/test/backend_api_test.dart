@@ -133,7 +133,7 @@ void main() {
           notified1,
           containsAll(<String>[
             'aramirez2405@alumno.ipn.mx',
-            'jefe.udi@escom.ipn.mx',
+            'galvandiazmarin@gmail.com',
           ]),
         );
 
@@ -156,7 +156,7 @@ void main() {
     test(
       'Jefe UDI auto-asigna con botón a trabajadores, Trabajador asigna a Servicio Social y Servicio Social cierra con foto obligatoria -> Mailtrap notifica a 3 destinatarios',
       () async {
-        final jefeToken = await loginAs('jefe.udi@escom.ipn.mx');
+        final jefeToken = await loginAs('galvandiazmarin@gmail.com');
         final alumnoToken = await loginAs('aramirez2405@alumno.ipn.mx');
 
         // Crear un ticket nuevo
@@ -236,7 +236,7 @@ void main() {
           closeRecipients,
           containsAll(<String>[
             'dhernandez2201@alumno.ipn.mx',
-            'jefe.udi@escom.ipn.mx',
+            'galvandiazmarin@gmail.com',
             'aramirez2405@alumno.ipn.mx',
           ]),
         );
@@ -246,7 +246,7 @@ void main() {
     test(
       'Jefe UDI activa botón de Falla General en Internet y todos los alumnos pueden consultarla',
       () async {
-        final jefeToken = await loginAs('jefe.udi@escom.ipn.mx');
+        final jefeToken = await loginAs('galvandiazmarin@gmail.com');
         final alumnoToken = await loginAs('aramirez2405@alumno.ipn.mx');
 
         // Alumno intenta activarla -> 403 Forbidden
@@ -318,7 +318,7 @@ void main() {
     test(
       'Nuevas funciones: Detección de duplicados PC/Proyector/AC, Búsqueda por nombre, Trabajador único designado para horas (Entrada/Salida, Editar, Eliminar, Correo 480h) y Ocupación Dicotómica Hora ESCOM',
       () async {
-        final jefeToken = await loginAs('jefe.udi@escom.ipn.mx');
+        final jefeToken = await loginAs('galvandiazmarin@gmail.com');
         final trabajadorDesignadoToken =
             await loginAs('carlos.udi@escom.ipn.mx');
         final trabajadoraNoDesignadaToken =
@@ -482,7 +482,7 @@ void main() {
           notifiedOnCompletion,
           containsAll(<String>[
             'dhernandez2201@alumno.ipn.mx',
-            'jefe.udi@escom.ipn.mx',
+            'galvandiazmarin@gmail.com',
           ]),
         );
 
@@ -560,6 +560,210 @@ void main() {
           token: alumnoToken,
         );
         expect(deleteProfileRes['statusCode'], equals(200));
+      },
+    );
+
+    test(
+      'Reglas de producción: Jefe UDI solo en BD (José Fausto Romero Lujambio), verificación por correo y aprobación de Trabajador UDI por el Jefe después de verificar correo',
+      () async {
+        // 1. Verificar identidad oficial del Jefe de la UDI y bloqueo de edición/eliminación/registro
+        final jefeLoginRes = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'galvandiazmarin@gmail.com',
+            'password': 'EscomUdi2027!',
+          },
+        );
+        expect(jefeLoginRes['statusCode'], equals(200));
+        final jefeData = jefeLoginRes['data'] as Map<String, dynamic>;
+        final jefeToken = jefeData['token'] as String;
+        final jefeUser = jefeData['user'] as Map<String, dynamic>;
+        expect(jefeUser['fullName'], equals('José Fausto Romero Lujambio'));
+        expect(jefeUser['email'], equals('galvandiazmarin@gmail.com'));
+
+        final registerJefeRes = await sendJson(
+          'POST',
+          '/api/v1/auth/register',
+          body: <String, Object?>{
+            'identifier': 'EMP-UDI-999',
+            'fullName': 'Intento Jefe',
+            'email': 'otro.jefe@escom.ipn.mx',
+            'password': 'Password123!',
+            'role': UserRoles.jefeUdi,
+          },
+        );
+        expect(registerJefeRes['statusCode'], equals(403));
+
+        final updateJefeRes = await sendJson(
+          'PUT',
+          '/api/v1/auth/profile',
+          token: jefeToken,
+          body: <String, Object?>{'fullName': 'Intento Modificar Jefe'},
+        );
+        expect(updateJefeRes['statusCode'], equals(403));
+
+        final deleteJefeRes = await sendJson(
+          'DELETE',
+          '/api/v1/auth/profile',
+          token: jefeToken,
+        );
+        expect(deleteJefeRes['statusCode'], equals(403));
+
+        // 2. Registro de Alumno ESCOM requiere código de verificación por correo
+        final regAlumnoRes = await sendJson(
+          'POST',
+          '/api/v1/auth/register',
+          body: <String, Object?>{
+            'identifier': '2025630991',
+            'fullName': 'Mariana López',
+            'email': 'mlopez2509@alumno.ipn.mx',
+            'password': 'Password123!',
+            'role': UserRoles.alumno,
+          },
+        );
+        expect(regAlumnoRes['statusCode'], equals(201));
+        final regAlumnoData = regAlumnoRes['data'] as Map<String, dynamic>;
+        expect(regAlumnoData['requiresEmailVerification'], isTrue);
+        expect(regAlumnoData['token'], isNull);
+
+        // No puede iniciar sesión sin verificar su correo
+        final loginUnverifiedAlumno = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'mlopez2509@alumno.ipn.mx',
+            'password': 'Password123!',
+          },
+        );
+        expect(loginUnverifiedAlumno['statusCode'], equals(403));
+        expect(
+          (loginUnverifiedAlumno['data'] as Map<String, dynamic>)['error'],
+          equals('EMAIL_NOT_VERIFIED'),
+        );
+
+        final storedAlumno =
+            await repository.findUserByEmail('mlopez2509@alumno.ipn.mx');
+        expect(storedAlumno?.verificationCode, isNotNull);
+
+        final verifyAlumnoRes = await sendJson(
+          'POST',
+          '/api/v1/auth/verify-email',
+          body: <String, Object?>{
+            'email': 'mlopez2509@alumno.ipn.mx',
+            'code': storedAlumno!.verificationCode,
+          },
+        );
+        expect(verifyAlumnoRes['statusCode'], equals(200));
+        final verifyAlumnoData =
+            verifyAlumnoRes['data'] as Map<String, dynamic>;
+        expect(verifyAlumnoData['verified'], isTrue);
+        expect(verifyAlumnoData['pendingApproval'], isFalse);
+        expect(verifyAlumnoData['token'], isNotNull);
+
+        // 3. Registro de Trabajador UDI: verifica correo y DESPUÉS requiere aprobación del Jefe UDI
+        final regWorkerRes = await sendJson(
+          'POST',
+          '/api/v1/auth/register',
+          body: <String, Object?>{
+            'identifier': 'EMP-UDI-205',
+            'fullName': 'Ing. Fernando Ruiz',
+            'email': 'fruiz.udi@escom.ipn.mx',
+            'password': 'Password123!',
+            'role': UserRoles.trabajadorUdi,
+          },
+        );
+        expect(regWorkerRes['statusCode'], equals(201));
+        expect(
+          (regWorkerRes['data'] as Map<String, dynamic>)['requiresJefeApproval'],
+          isTrue,
+        );
+
+        // Antes de verificar el correo NO aparece en solicitudes pendientes del Jefe
+        final pendingBeforeVerify = await sendJson(
+          'GET',
+          '/api/v1/users/pending-workers',
+          token: jefeToken,
+        );
+        expect(
+          (pendingBeforeVerify['data']
+              as Map<String, dynamic>)['pendingWorkers'],
+          isEmpty,
+        );
+
+        final storedWorker =
+            await repository.findUserByEmail('fruiz.udi@escom.ipn.mx');
+        expect(storedWorker?.verificationCode, isNotNull);
+
+        // Trabajador verifica su correo -> queda pendiente de aprobación y notifica al Jefe
+        final verifyWorkerRes = await sendJson(
+          'POST',
+          '/api/v1/auth/verify-email',
+          body: <String, Object?>{
+            'email': 'fruiz.udi@escom.ipn.mx',
+            'code': storedWorker!.verificationCode,
+          },
+        );
+        expect(verifyWorkerRes['statusCode'], equals(200));
+        final verifyWorkerData =
+            verifyWorkerRes['data'] as Map<String, dynamic>;
+        expect(verifyWorkerData['verified'], isTrue);
+        expect(verifyWorkerData['pendingApproval'], isTrue);
+        expect(verifyWorkerData['token'], isNull);
+        expect(
+          (verifyWorkerData['mailtrapNotified'] as List<dynamic>).cast<String>(),
+          contains('galvandiazmarin@gmail.com'),
+        );
+
+        // Intento de login antes de aprobación del Jefe -> 403 PENDING_JEFE_APPROVAL
+        final loginUnapprovedWorker = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'fruiz.udi@escom.ipn.mx',
+            'password': 'Password123!',
+          },
+        );
+        expect(loginUnapprovedWorker['statusCode'], equals(403));
+        expect(
+          (loginUnapprovedWorker['data'] as Map<String, dynamic>)['error'],
+          equals('PENDING_JEFE_APPROVAL'),
+        );
+
+        // Ahora SÍ aparece en la bandeja de aprobación del Jefe
+        final pendingAfterVerify = await sendJson(
+          'GET',
+          '/api/v1/users/pending-workers',
+          token: jefeToken,
+        );
+        final pendingList = ((pendingAfterVerify['data']
+                as Map<String, dynamic>)['pendingWorkers'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        expect(pendingList.length, equals(1));
+        expect(pendingList.first['id'], equals(storedWorker.id));
+
+        // Jefe aprueba al trabajador
+        final approveRes = await sendJson(
+          'POST',
+          '/api/v1/users/${storedWorker.id}/approve',
+          token: jefeToken,
+        );
+        expect(approveRes['statusCode'], equals(200));
+
+        // Ahora el trabajador ya puede iniciar sesión normalmente
+        final approvedWorkerLogin = await sendJson(
+          'POST',
+          '/api/v1/auth/login',
+          body: <String, Object?>{
+            'email': 'fruiz.udi@escom.ipn.mx',
+            'password': 'Password123!',
+          },
+        );
+        expect(approvedWorkerLogin['statusCode'], equals(200));
+        expect(
+          (approvedWorkerLogin['data'] as Map<String, dynamic>)['token'],
+          isNotNull,
+        );
       },
     );
   });

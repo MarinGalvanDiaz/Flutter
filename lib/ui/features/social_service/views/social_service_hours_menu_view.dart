@@ -4,26 +4,24 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../domain/models/udi_operations_models.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Dedicated menu for Social Service Hours:
-/// - For **Jefe de la UDI**: Selects/changes which single UDI worker registers
-///   hours, searches students by name, inspects all students in a `DataTable`,
-///   and clicks any student to register (entry/exit), edit, or delete hours.
-/// - For **Designated Trabajador UDI**: Views the `DataTable` of all social
-///   service students and clicks any student to register, edit, or delete hours.
-/// - For **Alumno de Servicio Social**: Views their own progress toward 480h
-///   and their complete table of entry/exit shifts.
+/// Pocket UDI Social Service Hours module matching:
+/// - Figma Frame `13 · Registrar horas` for Jefe de la UDI & Designated UDI Worker
+/// - Figma Frame `16 · Mis horas` for Social Service Students (`servicio_social`)
 class SocialServiceHoursMenuView extends StatefulWidget {
   /// Creates a [SocialServiceHoursMenuView].
   const SocialServiceHoursMenuView({
     super.key,
     required this.currentUser,
     required this.ticketsViewModel,
+    this.onBack,
   });
 
   final UserModel currentUser;
   final TicketsViewModel ticketsViewModel;
+  final VoidCallback? onBack;
 
   @override
   State<SocialServiceHoursMenuView> createState() =>
@@ -33,6 +31,10 @@ class SocialServiceHoursMenuView extends StatefulWidget {
 class _SocialServiceHoursMenuViewState
     extends State<SocialServiceHoursMenuView> {
   final TextEditingController _searchController = TextEditingController();
+  String? _quickSelectedStudentId;
+  DateTime _quickDate = DateTime.now();
+  TimeOfDay _quickEntry = const TimeOfDay(hour: 9, minute: 0);
+  TimeOfDay _quickExit = const TimeOfDay(hour: 13, minute: 0);
 
   @override
   void initState() {
@@ -46,6 +48,9 @@ class _SocialServiceHoursMenuViewState
     super.dispose();
   }
 
+  DateTime _compose(DateTime d, TimeOfDay t) =>
+      DateTime(d.year, d.month, d.day, t.hour, t.minute);
+
   void _openStudentDetail(UserModel student) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -58,13 +63,20 @@ class _SocialServiceHoursMenuViewState
     );
   }
 
+  String _formatHoursCompact(double h) {
+    if ((h - h.roundToDouble()).abs() < 0.01) {
+      return '${h.round()} h';
+    }
+    return '${h.toStringAsFixed(1)} h';
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.ticketsViewModel,
       builder: (context, _) {
         if (widget.currentUser.role == UserRole.servicioSocial) {
-          return _buildOwnStudentHoursView();
+          return _buildOwnStudentHoursView(context);
         }
 
         final canManage = widget.ticketsViewModel
@@ -74,37 +86,449 @@ class _SocialServiceHoursMenuViewState
                 'Sin asignar';
 
         if (!canManage) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+            children: <Widget>[
+              PocketScreenHeader(
+                title: 'Registrar horas',
+                subtitle: 'Control de servicio social',
+                onBack: widget.onBack,
+              ),
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    const PocketMascotImage(width: 80, height: 96),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Acceso exclusivo para personal autorizado',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                        color: EscomTheme.escomBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Únicamente la jefatura UDI y el trabajador designado ($designatedName) pueden registrar o modificar horas de servicio social.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: EscomTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+
+        return _buildManagerRegisterHoursView(context);
+      },
+    );
+  }
+
+  /// Figma Frame `13 · Registrar horas` + full directory & designated worker control.
+  Widget _buildManagerRegisterHoursView(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final ssStudents = widget.ticketsViewModel.socialServiceStudents;
+    final summaries = widget.ticketsViewModel.socialServiceSummary;
+    final workers = widget.ticketsViewModel.workers;
+    final currentDesignatedId =
+        widget.ticketsViewModel.systemAlert.designatedHoursWorkerId;
+
+    UserModel? chosenStudent;
+    if (ssStudents.isNotEmpty) {
+      chosenStudent = ssStudents.firstWhere(
+        (s) => s.id == _quickSelectedStudentId,
+        orElse: () => ssStudents.first,
+      );
+    }
+
+    UserModel? selectedWorker;
+    for (final w in workers) {
+      if (w.id == currentDesignatedId) {
+        selectedWorker = w;
+        break;
+      }
+    }
+    selectedWorker ??= workers.isNotEmpty ? workers.first : null;
+
+    final checkInDt = _compose(_quickDate, _quickEntry);
+    final checkOutDt = _compose(_quickDate, _quickExit);
+    final computedHours =
+        SocialServiceHourModel.calculateHours(checkInDt, checkOutDt);
+    final isValidShift = computedHours > 0 && computedHours <= 24;
+
+    Widget fieldLabel(String text) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white : EscomTheme.textPrimary,
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+      children: <Widget>[
+        PocketScreenHeader(
+          title: 'Registrar horas',
+          subtitle: 'Control de servicio social',
+          onBack: widget.onBack,
+        ),
+
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: PocketPillBadge(
+                  label: widget.currentUser.role == UserRole.jefeUdi
+                      ? 'Jefatura UDI · Control total'
+                      : 'Registro por trabajador UDI',
+                  backgroundColor: EscomTheme.softBlue,
+                  textColor: EscomTheme.escomBlue,
+                ),
+              ),
+            ),
+            const PocketMascotImage(width: 68, height: 86),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Inline Quick Registration Form matching Figma Frame 13 · Registrar horas
+        if (ssStudents.isNotEmpty && chosenStudent != null) ...<Widget>[
+          fieldLabel('Alumno de servicio social'),
+          DropdownButtonFormField<String>(
+            key: ValueKey<String>(chosenStudent.id),
+            initialValue: chosenStudent.id,
+            isExpanded: true,
+            items: ssStudents
+                .map(
+                  (s) => DropdownMenuItem<String>(
+                    value: s.id,
+                    child: Text(
+                      '${s.fullName} · ${s.identifier}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (val) {
+              if (val != null) {
+                setState(() => _quickSelectedStudentId = val);
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+
+          fieldLabel('Fecha del servicio'),
+          _TappableFieldBox(
+            text: DateFormat('dd / MM / yyyy').format(_quickDate),
+            onTap: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: _quickDate,
+                firstDate: DateTime(2024),
+                lastDate: DateTime(2030),
+              );
+              if (picked != null) {
+                setState(() => _quickDate = picked);
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    fieldLabel('Hora de entrada'),
+                    _TappableFieldBox(
+                      text: _quickEntry.format(context),
+                      onTap: () async {
+                        final t = await showTimePicker(
+                          context: context,
+                          initialTime: _quickEntry,
+                        );
+                        if (t != null) {
+                          setState(() => _quickEntry = t);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    fieldLabel('Hora de salida'),
+                    _TappableFieldBox(
+                      text: _quickExit.format(context),
+                      onTap: () async {
+                        final t = await showTimePicker(
+                          context: context,
+                          initialTime: _quickExit,
+                        );
+                        if (t != null) {
+                          setState(() => _quickExit = t);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // "Total de la jornada" soft-blue card matching Figma Frame 13
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: BoxDecoration(
+              color: isValidShift
+                  ? EscomTheme.softBlue
+                  : EscomTheme.highPriorityBg,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      const Icon(
-                        Icons.lock_person_outlined,
-                        size: 46,
-                        color: EscomTheme.ipnGuinda,
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Acceso Restringido al Registro de Horas',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                       Text(
-                        'Por disposición de la UDI, únicamente el Jefe de la UDI y el trabajador designado ($designatedName) pueden consultar y registrar las horas de los alumnos de Servicio Social.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF475569),
+                        'Total de la jornada',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: isValidShift
+                              ? EscomTheme.escomBlue
+                              : EscomTheme.ipnGuinda,
                         ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isValidShift
+                            ? 'Se sumará al registro del alumno.'
+                            : 'La salida debe ser posterior a la entrada.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isValidShift
+                              ? EscomTheme.escomBlue
+                              : EscomTheme.ipnGuinda,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  isValidShift ? _formatHoursCompact(computedHours) : '0 h',
+                  style: TextStyle(
+                    fontSize: 27,
+                    fontWeight: FontWeight.w800,
+                    color: isValidShift
+                        ? EscomTheme.escomBlue
+                        : EscomTheme.ipnGuinda,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          ElevatedButton(
+            onPressed: !isValidShift
+                ? null
+                : () async {
+                    await widget.ticketsViewModel.recordHoursForSocialService(
+                      student: chosenStudent!,
+                      recorder: widget.currentUser,
+                      checkIn: checkInDt,
+                      checkOut: checkOutDt,
+                      activityDescription: 'Jornada registrada en Pocket UDI',
+                    );
+                  },
+            child: Text(
+              isValidShift
+                  ? 'Guardar ${_formatHoursCompact(computedHours).replaceAll("h", "horas")}'
+                  : 'Horario inválido',
+            ),
+          ),
+          const SizedBox(height: 26),
+        ],
+
+        // Jefe UDI selector for who registers hours
+        if (widget.currentUser.role == UserRole.jefeUdi &&
+            workers.isNotEmpty) ...<Widget>[
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF111C44) : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Trabajador responsable de horas',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : EscomTheme.escomBlue,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Designa qué trabajador de la UDI puede registrar y editar asistencias:',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: EscomTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey<String?>(selectedWorker?.id),
+                  initialValue: selectedWorker?.id,
+                  isExpanded: true,
+                  items: workers
+                      .map(
+                        (w) => DropdownMenuItem<String>(
+                          value: w.id,
+                          child: Text(
+                            '${w.fullName} (${w.email})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (workerId) {
+                    if (workerId == null) return;
+                    final chosen =
+                        workers.firstWhere((w) => w.id == workerId);
+                    widget.ticketsViewModel.setDesignatedHoursWorker(
+                      worker: chosen,
+                      jefeUser: widget.currentUser,
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
+        // Directory of Social Service Students (tap any student to inspect/edit/delete shifts)
+        Text(
+          'Avance de alumnos (toca para editar)',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : EscomTheme.escomBlue,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF111C44) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: TextField(
+            controller: _searchController,
+            onChanged: widget.ticketsViewModel.setStudentNameSearchQuery,
+            decoration: const InputDecoration(
+              hintText: 'Buscar alumno por nombre o boleta',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              prefixIcon: Padding(
+                padding: EdgeInsets.all(14),
+                child: PocketPngIcon(
+                  assetPath: 'assets/icons/search.png',
+                  fallbackIcon: Icons.search_rounded,
+                  size: 22,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...summaries.map((row) {
+          final studentModel = UserModel(
+            id: row.studentId,
+            identifier: row.identifier,
+            fullName: row.fullName,
+            email: row.email,
+            role: UserRole.servicioSocial,
+          );
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: isDark ? const Color(0xFF111C44) : Colors.white,
+              borderRadius: BorderRadius.circular(15),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: () => _openStudentDetail(studentModel),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: <Widget>[
+                      PocketPngIcon(
+                        assetPath: 'assets/icons/clock_navy.png',
+                        fallbackIcon: Icons.access_time_rounded,
+                        size: 24,
+                        color: isDark ? Colors.white : null,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              row.fullName,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : EscomTheme.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${row.identifier} · Restan ${row.remainingHours.toStringAsFixed(1)} h',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: EscomTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PocketPillBadge(
+                        label: '${row.totalHours.toStringAsFixed(1)} h',
+                        backgroundColor: row.isCompleted
+                            ? EscomTheme.successBg
+                            : EscomTheme.softBlue,
+                        textColor: row.isCompleted
+                            ? EscomTheme.successGreen
+                            : EscomTheme.escomBlue,
                       ),
                     ],
                   ),
@@ -112,414 +536,236 @@ class _SocialServiceHoursMenuViewState
               ),
             ),
           );
-        }
+        }),
+      ],
+    );
+  }
 
-        final summaries = widget.ticketsViewModel.socialServiceSummary;
-        final workers = widget.ticketsViewModel.workers;
-        final currentDesignatedId =
-            widget.ticketsViewModel.systemAlert.designatedHoursWorkerId;
+  /// Figma Frame `16 · Mis horas` for Social Service Student.
+  Widget _buildOwnStudentHoursView(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hours = widget.ticketsViewModel.socialServiceHours;
+    final total = widget.ticketsViewModel.totalSocialServiceHours;
+    final progress =
+        (total / EscomCatalog.targetSocialServiceHours).clamp(0.0, 1.0);
+    final pct = (progress * 100).round();
+    final timeFmt = DateFormat('HH:mm');
+    final dateFmt = DateFormat('dd/MM/yyyy');
 
-        UserModel? selectedWorker;
-        for (final w in workers) {
-          if (w.id == currentDesignatedId) {
-            selectedWorker = w;
-            break;
-          }
-        }
-        selectedWorker ??= workers.isNotEmpty ? workers.first : null;
+    final now = DateTime.now();
+    final weekCutoff = now.subtract(const Duration(days: 7));
+    final weekRecords =
+        hours.where((h) => h.checkIn.isAfter(weekCutoff)).toList();
+    final weekTotal =
+        weekRecords.fold<double>(0, (acc, item) => acc + item.hours);
 
-        return ListView(
-          padding: const EdgeInsets.all(16),
+    final totalDisplay = (total - total.roundToDouble()).abs() < 0.01
+        ? '${total.round()}'
+        : total.toStringAsFixed(1);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+      children: <Widget>[
+        PocketScreenHeader(
+          title: 'Mis horas',
+          subtitle: 'Tu avance de servicio social',
+          onBack: widget.onBack,
+        ),
+
+        // Deep Navy Progress Card + Mascot matching Figma 16 · Mis horas
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            // 1. Jefe UDI Selector: Choose who registers Social Service hours
-            if (widget.currentUser.role == UserRole.jefeUdi &&
-                workers.isNotEmpty)
-              Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      const Row(
+            Expanded(
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: EscomTheme.escomBlue,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text(
+                      'Horas acumuladas',
+                      style: TextStyle(
+                        color: EscomTheme.onNavyMuted,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '$totalDisplay / 480 h',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 8,
+                        backgroundColor: const Color(0xFF34436F),
+                        color: const Color(0xFF74A6FF),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '$pct% de tu servicio completado',
+                      style: const TextStyle(
+                        color: EscomTheme.onNavyMuted,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            const PocketMascotImage(width: 78, height: 98),
+          ],
+        ),
+        const SizedBox(height: 24),
+
+        Text(
+          'Esta semana',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : EscomTheme.escomBlue,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF111C44) : Colors.white,
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Row(
+            children: <Widget>[
+              PocketPngIcon(
+                assetPath: 'assets/icons/clock_navy.png',
+                fallbackIcon: Icons.access_time_rounded,
+                size: 24,
+                color: isDark ? Colors.white : null,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${_formatHoursCompact(weekTotal).replaceAll("h", "horas")} registradas',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : EscomTheme.escomBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${weekRecords.length} jornada(s) · Validado por la UDI',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: EscomTheme.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        Text(
+          'Registro de jornadas',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : EscomTheme.escomBlue,
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        if (hours.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF111C44) : Colors.white,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: const Text(
+              'Aún no tienes jornadas registradas.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: EscomTheme.textSecondary),
+            ),
+          )
+        else
+          ...hours.map((h) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF111C44) : Colors.white,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    PocketPngIcon(
+                      assetPath: 'assets/icons/clock_navy.png',
+                      fallbackIcon: Icons.access_time_rounded,
+                      size: 24,
+                      color: isDark ? Colors.white : null,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Icon(
-                            Icons.verified_user_outlined,
-                            color: EscomTheme.ipnGuinda,
+                          Text(
+                            dateFmt.format(h.checkIn.toLocal()),
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? Colors.white
+                                  : EscomTheme.textPrimary,
+                            ),
                           ),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Trabajador Designado para Registrar Horas',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                              ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${timeFmt.format(h.checkIn.toLocal())} – ${timeFmt.format(h.checkOut.toLocal())} · ${h.recordedByName}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: EscomTheme.textSecondary,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Solo tú (Jefe UDI) y el trabajador de la UDI seleccionado aquí pueden ver la tabla global y registrar, editar o eliminar horas:',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey<String?>(selectedWorker?.id),
-                        initialValue: selectedWorker?.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Trabajador UDI Autorizado',
-                          prefixIcon: Icon(Icons.engineering_outlined),
-                        ),
-                        items: workers
-                            .map(
-                              (w) => DropdownMenuItem<String>(
-                                value: w.id,
-                                child: Text(
-                                  '${w.fullName} (${w.email})',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (workerId) {
-                          if (workerId == null) return;
-                          final chosen =
-                              workers.firstWhere((w) => w.id == workerId);
-                          widget.ticketsViewModel.setDesignatedHoursWorker(
-                            worker: chosen,
-                            jefeUser: widget.currentUser,
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              const Card(
-                margin: EdgeInsets.only(bottom: 12),
-                child: ListTile(
-                  leading: Icon(
-                    Icons.verified_rounded,
-                    color: EscomTheme.successGreen,
-                  ),
-                  title: Text(
-                    'Eres el Trabajador Designado por el Jefe de la UDI',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
-                  ),
-                  subtitle: Text(
-                    'Selecciona a cualquier alumno en la tabla para registrar entrada/salida, editar o eliminar sus horas.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-
-            // 2. Search by Student Name + DataTable of All Social Service Students
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    const Text(
-                      'Tabla General de Alumnos de Servicio Social',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15.5,
-                      ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Haz clic sobre un alumno en la tabla para registrar sus horas (fecha y hora de entrada/salida), editarlas o eliminarlas.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _searchController,
-                      onChanged:
-                          widget.ticketsViewModel.setStudentNameSearchQuery,
-                      decoration: InputDecoration(
-                        hintText:
-                            'Buscar alumno de servicio social por nombre...',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: _searchController.text.isNotEmpty
-                            ? IconButton(
-                                onPressed: () {
-                                  _searchController.clear();
-                                  widget.ticketsViewModel
-                                      .setStudentNameSearchQuery('');
-                                },
-                                icon: const Icon(Icons.clear_rounded),
-                              )
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (summaries.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text(
-                          'No se encontraron alumnos de servicio social.',
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    else
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: DataTable(
-                          showCheckboxColumn: false,
-                          headingRowHeight: 44,
-                          columns: const <DataColumn>[
-                            DataColumn(
-                              label: Text(
-                                'Alumno (Click para gestionar)',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            DataColumn(
-                              label: Text(
-                                'Boleta',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            DataColumn(
-                              numeric: true,
-                              label: Text(
-                                'Acumuladas',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            DataColumn(
-                              numeric: true,
-                              label: Text(
-                                'Restantes (480h)',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                            DataColumn(
-                              label: Text(
-                                'Estado',
-                                style: TextStyle(fontWeight: FontWeight.w800),
-                              ),
-                            ),
-                          ],
-                          rows: summaries.map((row) {
-                            final studentModel = UserModel(
-                              id: row.studentId,
-                              identifier: row.identifier,
-                              fullName: row.fullName,
-                              email: row.email,
-                              role: UserRole.servicioSocial,
-                            );
-
-                            return DataRow(
-                              onSelectChanged: (_) =>
-                                  _openStudentDetail(studentModel),
-                              cells: <DataCell>[
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      const Icon(
-                                        Icons.open_in_new_rounded,
-                                        size: 15,
-                                        color: EscomTheme.escomBlue,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        row.fullName,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          color: EscomTheme.escomBlue,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                DataCell(Text(row.identifier)),
-                                DataCell(
-                                  Text(
-                                    '${row.totalHours.toStringAsFixed(2)} h',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${row.remainingHours.toStringAsFixed(2)} h',
-                                  ),
-                                ),
-                                DataCell(
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: (row.isCompleted
-                                              ? EscomTheme.successGreen
-                                              : EscomTheme.escomCyan)
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      row.isCompleted
-                                          ? 'Concluido (480h)'
-                                          : 'En curso (${row.recordsCount} reg.)',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 11.5,
-                                        color: row.isCompleted
-                                            ? EscomTheme.successGreen
-                                            : EscomTheme.escomCyan,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildOwnStudentHoursView() {
-    final hours = widget.ticketsViewModel.socialServiceHours;
-    final total = widget.ticketsViewModel.totalSocialServiceHours;
-    final remaining = (EscomCatalog.targetSocialServiceHours - total)
-        .clamp(0.0, EscomCatalog.targetSocialServiceHours);
-    final progress =
-        (total / EscomCatalog.targetSocialServiceHours).clamp(0.0, 1.0);
-    final dateFmt = DateFormat('yyyy-MM-dd');
-    final timeFmt = DateFormat('HH:mm');
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    const Text(
-                      'Avance de Servicio Social (Meta 480 hrs)',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15.5,
-                      ),
-                    ),
-                    Text(
-                      '${total.toStringAsFixed(2)} / 480 hrs',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF0D9488),
-                      ),
+                    PocketPillBadge(
+                      label: _formatHoursCompact(h.hours),
+                      backgroundColor: EscomTheme.softBlue,
+                      textColor: EscomTheme.escomBlue,
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 10,
-                    backgroundColor: const Color(0xFFE2E8F0),
-                    color: const Color(0xFF0D9488),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  remaining <= 0
-                      ? '¡Felicidades! Has completado tus 480 horas. Se envió notificación por correo a ti y al Jefe de la UDI.'
-                      : 'Horas restantes por cubrir: ${remaining.toStringAsFixed(2)} hrs.',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: Color(0xFF475569),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                const Text(
-                  'Mis Registros de Entrada y Salida',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (hours.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'Aún no tienes asistencias registradas.',
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                else
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      columns: const <DataColumn>[
-                        DataColumn(label: Text('Fecha')),
-                        DataColumn(label: Text('Entrada')),
-                        DataColumn(label: Text('Salida')),
-                        DataColumn(numeric: true, label: Text('Horas')),
-                        DataColumn(label: Text('Registrado por')),
-                      ],
-                      rows: hours.map((h) {
-                        return DataRow(
-                          cells: <DataCell>[
-                            DataCell(Text(dateFmt.format(h.checkIn))),
-                            DataCell(Text(timeFmt.format(h.checkIn))),
-                            DataCell(Text(timeFmt.format(h.checkOut))),
-                            DataCell(
-                              Text(
-                                '${h.hours.toStringAsFixed(2)} h',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            DataCell(Text(h.recordedByName)),
-                          ],
-                        );
-                      }).toList(),
-                    ),
-                  ),
-              ],
-            ),
+              ),
+            );
+          }),
+
+        const SizedBox(height: 14),
+        const Text(
+          '¿Ves un error? Contacta a tu responsable.',
+          style: TextStyle(
+            fontSize: 14,
+            color: EscomTheme.textSecondary,
           ),
         ),
       ],
@@ -527,9 +773,49 @@ class _SocialServiceHoursMenuViewState
   }
 }
 
-/// Detail screen opened when clicking a Social Service student in the table.
-/// Allows registering new hours (Date + Entry Time + Exit Time -> auto-calculated),
-/// editing existing entries, and deleting entries.
+class _TappableFieldBox extends StatelessWidget {
+  const _TappableFieldBox({
+    required this.text,
+    required this.onTap,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: isDark ? const Color(0xFF111C44) : Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 54,
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? const Color(0xFF24346B) : EscomTheme.fieldBorder,
+            ),
+          ),
+          alignment: Alignment.centerLeft,
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 16,
+              color: isDark ? Colors.white : EscomTheme.textSecondary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Detail screen opened when clicking a Social Service student to add, edit,
+/// or delete individual shift records.
 class StudentHoursDetailScreen extends StatelessWidget {
   /// Creates a [StudentHoursDetailScreen].
   const StudentHoursDetailScreen({
@@ -580,9 +866,7 @@ class StudentHoursDetailScreen extends StatelessWidget {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -592,10 +876,14 @@ class StudentHoursDetailScreen extends StatelessWidget {
                 SocialServiceHourModel.calculateHours(checkInDt, checkOutDt);
             final isValidRange = computedHours > 0 && computedHours <= 24;
 
-            return Padding(
+            return Container(
+              decoration: const BoxDecoration(
+                color: EscomTheme.canvasGray,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+              ),
               padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
+                left: 24,
+                right: 24,
                 top: 20,
                 bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
               ),
@@ -604,25 +892,16 @@ class StudentHoursDetailScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Text(
-                      existing == null
-                          ? 'Registrar Horas • ${student.fullName}'
-                          : 'Editar Registro de Horas',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    PocketScreenHeader(
+                      title: existing == null
+                          ? 'Registrar jornada'
+                          : 'Editar jornada',
+                      subtitle: '${student.fullName} · ${student.identifier}',
+                      onBack: () => Navigator.of(ctx).pop(),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Selecciona la fecha, hora de entrada y hora de salida. Las horas acreditadas se calculan automáticamente.',
-                      style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B)),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Date Picker
-                    OutlinedButton.icon(
-                      onPressed: () async {
+                    _TappableFieldBox(
+                      text: 'Fecha: ${EscomCatalog.formatDate(selectedDate)}',
+                      onTap: () async {
                         final picked = await showDatePicker(
                           context: ctx,
                           initialDate: selectedDate,
@@ -633,19 +912,14 @@ class StudentHoursDetailScreen extends StatelessWidget {
                           setSheetState(() => selectedDate = picked);
                         }
                       },
-                      icon: const Icon(Icons.event_outlined),
-                      label: Text(
-                        'Fecha: ${EscomCatalog.formatDate(selectedDate)}',
-                      ),
                     ),
-                    const SizedBox(height: 10),
-
-                    // Entry & Exit Time Pickers
+                    const SizedBox(height: 12),
                     Row(
                       children: <Widget>[
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
+                          child: _TappableFieldBox(
+                            text: 'Entrada: ${entryTime.format(ctx)}',
+                            onTap: () async {
                               final t = await showTimePicker(
                                 context: ctx,
                                 initialTime: entryTime,
@@ -654,14 +928,13 @@ class StudentHoursDetailScreen extends StatelessWidget {
                                 setSheetState(() => entryTime = t);
                               }
                             },
-                            icon: const Icon(Icons.login_rounded, size: 18),
-                            label: Text('Entrada: ${entryTime.format(ctx)}'),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () async {
+                          child: _TappableFieldBox(
+                            text: 'Salida: ${exitTime.format(ctx)}',
+                            onTap: () async {
                               final t = await showTimePicker(
                                 context: ctx,
                                 initialTime: exitTime,
@@ -670,61 +943,40 @@ class StudentHoursDetailScreen extends StatelessWidget {
                                 setSheetState(() => exitTime = t);
                               }
                             },
-                            icon: const Icon(Icons.logout_rounded, size: 18),
-                            label: Text('Salida: ${exitTime.format(ctx)}'),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Calculated Hours Preview Box
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: (isValidRange
-                                ? EscomTheme.successGreen
-                                : EscomTheme.outageAlertRed)
-                            .withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            isValidRange
-                                ? Icons.calculate_outlined
-                                : Icons.error_outline_rounded,
-                            color: isValidRange
-                                ? EscomTheme.successGreen
-                                : EscomTheme.outageAlertRed,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              isValidRange
-                                  ? 'Horas Calculadas Automáticamente: ${computedHours.toStringAsFixed(2)} hrs'
-                                  : 'La hora de salida debe ser posterior a la hora de entrada.',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: isValidRange
-                                    ? EscomTheme.successGreen
-                                    : EscomTheme.outageAlertRed,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     TextField(
                       controller: notesCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Observaciones / Actividad (Opcional)',
-                        prefixIcon: Icon(Icons.notes_rounded),
+                        hintText: 'Observaciones / actividad (opcional)',
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: isValidRange
+                            ? EscomTheme.softBlue
+                            : EscomTheme.highPriorityBg,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        isValidRange
+                            ? 'Total calculado: ${computedHours.toStringAsFixed(2)} h'
+                            : 'La hora de salida debe ser posterior a la entrada.',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: isValidRange
+                              ? EscomTheme.escomBlue
+                              : EscomTheme.ipnGuinda,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    ElevatedButton(
                       onPressed: !isValidRange
                           ? null
                           : () async {
@@ -752,11 +1004,10 @@ class StudentHoursDetailScreen extends StatelessWidget {
                                 Navigator.of(ctx).pop();
                               }
                             },
-                      icon: const Icon(Icons.save_outlined),
-                      label: Text(
+                      child: Text(
                         existing == null
-                            ? 'Guardar Registro (${computedHours.toStringAsFixed(2)} hrs)'
-                            : 'Actualizar Registro (${computedHours.toStringAsFixed(2)} hrs)',
+                            ? 'Guardar ${computedHours.toStringAsFixed(1)} horas'
+                            : 'Actualizar jornada',
                       ),
                     ),
                   ],
@@ -776,9 +1027,9 @@ class StudentHoursDetailScreen extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar Registro de Horas'),
+        title: const Text('Eliminar jornada'),
         content: Text(
-          '¿Deseas eliminar el registro de ${entry.hours.toStringAsFixed(2)} hrs de ${student.fullName}?',
+          '¿Eliminar el registro de ${entry.hours.toStringAsFixed(2)} h de ${student.fullName}?',
         ),
         actions: <Widget>[
           TextButton(
@@ -806,151 +1057,155 @@ class StudentHoursDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dateFmt = DateFormat('yyyy-MM-dd');
+    final dateFmt = DateFormat('dd/MM/yyyy');
     final timeFmt = DateFormat('HH:mm');
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Horas • ${student.fullName}'),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: EscomTheme.escomBlue,
-        foregroundColor: Colors.white,
-        onPressed: () => _showAddOrEditDialog(context),
-        icon: const Icon(Icons.more_time_rounded),
-        label: const Text('Registrar Entrada / Salida'),
-      ),
-      body: ListenableBuilder(
-        listenable: ticketsViewModel,
-        builder: (context, _) {
-          final records = ticketsViewModel.hoursForStudent(student.id);
-          final total =
-              records.fold<double>(0.0, (acc, item) => acc + item.hours);
-          final progress =
-              (total / EscomCatalog.targetSocialServiceHours).clamp(0.0, 1.0);
+    return ListenableBuilder(
+      listenable: ticketsViewModel,
+      builder: (context, _) {
+        final entries = ticketsViewModel.hoursForStudent(student.id);
+        final total = entries.fold<double>(0, (acc, e) => acc + e.hours);
+        final progress =
+            (total / EscomCatalog.targetSocialServiceHours).clamp(0.0, 1.0);
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-            children: <Widget>[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
+        return Scaffold(
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+              children: <Widget>[
+                PocketScreenHeader(
+                  title: student.fullName,
+                  subtitle:
+                      'Boleta ${student.identifier} · Historial de servicio social',
+                  onBack: () => Navigator.of(context).pop(),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: EscomTheme.escomBlue,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        student.fullName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 17,
+                      const Text(
+                        'Avance acumulado',
+                        style: TextStyle(
+                          color: EscomTheme.onNavyMuted,
+                          fontSize: 15,
                         ),
                       ),
+                      const SizedBox(height: 8),
                       Text(
-                        'Boleta: ${student.identifier} • ${student.email}',
+                        '${total.toStringAsFixed(1)} / 480 h',
                         style: const TextStyle(
-                          fontSize: 12.5,
-                          color: Color(0xFF64748B),
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: <Widget>[
-                          Text(
-                            'Total Acumulado: ${total.toStringAsFixed(2)} / 480.00 hrs',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF0D9488),
-                            ),
-                          ),
-                          if (total >= EscomCatalog.targetSocialServiceHours)
-                            const Chip(
-                              label: Text('480h Completadas (Correo Enviado)'),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
                           value: progress,
-                          minHeight: 9,
-                          backgroundColor: const Color(0xFFE2E8F0),
-                          color: const Color(0xFF0D9488),
+                          minHeight: 8,
+                          backgroundColor: const Color(0xFF34436F),
+                          color: const Color(0xFF74A6FF),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              if (records.isEmpty)
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'Este alumno aún no tiene registros de horas. Presiona "Registrar Entrada / Salida" para añadir el primero.',
+                const SizedBox(height: 16),
+                ElevatedButton(
+                  onPressed: () => _showAddOrEditDialog(context),
+                  child: const Text('Registrar nueva jornada'),
+                ),
+                const SizedBox(height: 20),
+                if (entries.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                    child: const Text(
+                      'Sin jornadas registradas para este alumno.',
                       textAlign: TextAlign.center,
+                      style: TextStyle(color: EscomTheme.textSecondary),
                     ),
-                  ),
-                )
-              else
-                ...records.map((entry) {
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            const Color(0xFF0D9488).withValues(alpha: 0.14),
-                        child: Text(
-                          '${entry.hours.toStringAsFixed(1)}h',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0D9488),
-                          ),
+                  )
+                else
+                  ...entries.map((entry) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const PocketPngIcon(
+                              assetPath: 'assets/icons/clock_navy.png',
+                              fallbackIcon: Icons.access_time_rounded,
+                              size: 24,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    '${dateFmt.format(entry.checkIn.toLocal())} · ${entry.hours.toStringAsFixed(1)} h',
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: EscomTheme.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${timeFmt.format(entry.checkIn.toLocal())} – ${timeFmt.format(entry.checkOut.toLocal())} · ${entry.recordedByName}',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      color: EscomTheme.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Editar',
+                              onPressed: () => _showAddOrEditDialog(
+                                context,
+                                existing: entry,
+                              ),
+                              icon: const Icon(
+                                Icons.edit_outlined,
+                                color: EscomTheme.escomBlue,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Eliminar',
+                              onPressed: () => _confirmDelete(context, entry),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: EscomTheme.outageAlertRed,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      title: Text(
-                        '${dateFmt.format(entry.checkIn)} • ${timeFmt.format(entry.checkIn)} a ${timeFmt.format(entry.checkOut)} (${entry.hours.toStringAsFixed(2)} hrs)',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${entry.activityDescription.isNotEmpty ? "${entry.activityDescription}\n" : ""}Registrado por: ${entry.recordedByName}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          IconButton(
-                            tooltip: 'Editar entrada / salida',
-                            onPressed: () =>
-                                _showAddOrEditDialog(context, existing: entry),
-                            icon: const Icon(
-                              Icons.edit_outlined,
-                              color: EscomTheme.escomBlue,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Eliminar registro',
-                            onPressed: () => _confirmDelete(context, entry),
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              color: EscomTheme.outageAlertRed,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-            ],
-          );
-        },
-      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../config/app_env.dart';
@@ -10,6 +12,28 @@ import '../../domain/models/ticket_model.dart';
 import '../../domain/models/udi_operations_models.dart';
 import '../../domain/models/user_model.dart';
 import 'secure_storage_service.dart';
+
+/// Exception thrown when a user attempts to sign in before verifying their email.
+class EmailVerificationRequiredException implements Exception {
+  /// Creates an [EmailVerificationRequiredException].
+  const EmailVerificationRequiredException({
+    required this.email,
+    required this.message,
+  });
+
+  final String email;
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class _BackendClientError implements Exception {
+  const _BackendClientError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
 
 /// Represents a logged Mailtrap email notification for visual verification.
 class MailtrapDispatchSummary {
@@ -47,9 +71,10 @@ class ApiClientService {
   final SecureStorageService secureStorage;
   final http.Client _httpClient;
 
-  // Embedded local mirror for resilient offline/demo operation
+  // Embedded local mirror for resilient offline operation
   final Map<String, UserModel> _localUsers = <String, UserModel>{};
   final Map<String, String> _localPasswordHashes = <String, String>{};
+  final Map<String, String> _localVerificationCodes = <String, String>{};
   final Map<String, TicketModel> _localTickets = <String, TicketModel>{};
   final List<MailtrapDispatchSummary> _mailtrapLogs =
       <MailtrapDispatchSummary>[];
@@ -65,18 +90,35 @@ class ApiClientService {
   List<MailtrapDispatchSummary> get mailtrapLogs =>
       List<MailtrapDispatchSummary>.unmodifiable(_mailtrapLogs);
 
+  /// Exposes the local-mirror 6-digit verification code for automated offline tests.
+  @visibleForTesting
+  String? debugVerificationCodeForEmail(String email) {
+    final normalized = email.trim().toLowerCase();
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalized) {
+        return _localVerificationCodes[u.id];
+      }
+    }
+    return null;
+  }
+
+  String _generateLocalSixDigitCode() {
+    final rng = Random.secure();
+    return (100000 + rng.nextInt(900000)).toString();
+  }
+
   void _seedLocalMirror() {
     if (_localUsers.isNotEmpty) return;
 
-    // Hash default demo password using BCrypt
+    // Hash seed account password using BCrypt
     final defaultHash = secureStorage.hashPasswordWithBcrypt('EscomUdi2027!');
 
     final users = <UserModel>[
       const UserModel(
         id: 'usr_jefe_1',
         identifier: 'EMP-UDI-001',
-        fullName: 'M. en C. Roberto Salazar (Jefe UDI)',
-        email: 'jefe.udi@escom.ipn.mx',
+        fullName: 'José Fausto Romero Lujambio',
+        email: 'galvandiazmarin@gmail.com',
         role: UserRole.jefeUdi,
         phone: '5557296000 ext. 52001',
       ),
@@ -249,11 +291,32 @@ class ApiClientService {
               )
             : _localAlert;
         return (token: token, user: user, alert: alert);
-      } else if (response.statusCode == 401) {
-        throw Exception('Correo/boleta o contraseña incorrectos.');
+      } else if (response.statusCode == 401 || response.statusCode == 400) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'Correo/boleta o contraseña incorrectos.',
+        );
+      } else if (response.statusCode == 403) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (data['error'] == 'EMAIL_NOT_VERIFIED') {
+          throw EmailVerificationRequiredException(
+            email: data['email'] as String? ?? emailOrIdentifier.trim(),
+            message: data['message'] as String? ??
+                'Debes verificar tu correo electrónico antes de iniciar sesión.',
+          );
+        }
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'Tu cuenta está pendiente de aprobación por el Jefe de la UDI.',
+        );
       }
-    } on Exception catch (e) {
-      if (e.toString().contains('incorrectos')) rethrow;
+    } on EmailVerificationRequiredException {
+      rethrow;
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Network/offline fallback below.
     }
 
     // Fallback local verification with real BCrypt check
@@ -275,6 +338,20 @@ class ApiClientService {
       throw Exception('Correo/boleta o contraseña incorrectos.');
     }
 
+    if (!matched.emailVerified) {
+      throw EmailVerificationRequiredException(
+        email: matched.email,
+        message:
+            'Debes verificar tu correo electrónico con el código enviado antes de iniciar sesión.',
+      );
+    }
+
+    if (!matched.isApproved) {
+      throw Exception(
+        'Tu correo ya fue verificado, pero tu cuenta de Trabajador UDI está pendiente de aprobación por el Jefe de la UDI.',
+      );
+    }
+
     final token =
         'jwt_escom_${matched.id}_${DateTime.now().millisecondsSinceEpoch}';
     return (
@@ -284,8 +361,10 @@ class ApiClientService {
     );
   }
 
-  /// Registers a new user and stores their password hashed with BCrypt.
-  Future<({String token, UserModel user})> register({
+  /// Step 1 of Registration: Submits user data, stores BCrypt password hash,
+  /// and sends a 6-digit email verification code via Mailtrap.
+  Future<({String email, bool requiresJefeApproval, String message})>
+      requestRegistration({
     required String identifier,
     required String fullName,
     required String email,
@@ -293,6 +372,17 @@ class ApiClientService {
     required UserRole role,
     String? phone,
   }) async {
+    if (role == UserRole.jefeUdi) {
+      throw Exception(
+        'El Jefe de la UDI no cuenta con registro; su acceso solo se administra directamente en la base de datos.',
+      );
+    }
+    if (role == UserRole.servicioSocial) {
+      throw Exception(
+        'El rol de Servicio Social es asignado por el Jefe de la UDI a partir de una cuenta de Alumno ESCOM.',
+      );
+    }
+
     try {
       final response = await _httpClient
           .post(
@@ -309,44 +399,256 @@ class ApiClientService {
               'phone': phone,
             }),
           )
-          .timeout(const Duration(milliseconds: 1400));
+          .timeout(const Duration(milliseconds: 2200));
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return (
-          token: data['token'] as String,
-          user: UserModel.fromJson(data['user'] as Map<String, dynamic>),
+          email: data['email'] as String? ?? email.trim().toLowerCase(),
+          requiresJefeApproval:
+              data['requiresJefeApproval'] as bool? ??
+                  (role == UserRole.trabajadorUdi),
+          message: data['message'] as String? ??
+              'Se envió un código de verificación a tu correo electrónico.',
+        );
+      } else if (response.statusCode == 400 ||
+          response.statusCode == 403 ||
+          response.statusCode == 409) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ?? 'No fue posible iniciar el registro.',
         );
       }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
     } on Object {
-      // Fallback to local registration below.
+      // Fallback to local mirror registration below.
     }
 
     final normalizedEmail = email.trim().toLowerCase();
+    final normalizedId = identifier.trim().toLowerCase();
+    UserModel? unverifiedMatch;
+
     for (final u in _localUsers.values) {
-      if (u.email.toLowerCase() == normalizedEmail) {
+      final sameEmail = u.email.toLowerCase() == normalizedEmail;
+      final sameId = u.identifier.toLowerCase() == normalizedId;
+      if (sameEmail && u.emailVerified) {
         throw Exception('El correo electrónico ya está registrado.');
       }
-      if (u.identifier.toLowerCase() == identifier.trim().toLowerCase()) {
+      if (sameId && u.emailVerified) {
         throw Exception('La boleta o número de empleado ya está registrado.');
+      }
+      if (sameEmail || sameId) {
+        unverifiedMatch = u;
       }
     }
 
-    final id = 'usr_${DateTime.now().millisecondsSinceEpoch}';
+    final id =
+        unverifiedMatch?.id ?? 'usr_${DateTime.now().millisecondsSinceEpoch}';
     final hash = secureStorage.hashPasswordWithBcrypt(password);
-    final newUser = UserModel(
+    final code = _generateLocalSixDigitCode();
+    final requiresApproval = role == UserRole.trabajadorUdi;
+
+    final pendingUser = UserModel(
       id: id,
       identifier: identifier.trim(),
       fullName: fullName.trim(),
       email: normalizedEmail,
       role: role,
       phone: phone?.trim(),
+      emailVerified: false,
+      isApproved: !requiresApproval,
     );
 
-    _localUsers[id] = newUser;
+    _localUsers[id] = pendingUser;
     _localPasswordHashes[id] = hash;
-    final token = 'jwt_escom_${id}_${DateTime.now().millisecondsSinceEpoch}';
-    return (token: token, user: newUser);
+    _localVerificationCodes[id] = code;
+    _mailtrapLogs.insert(
+      0,
+      MailtrapDispatchSummary(
+        eventType: 'EMAIL_VERIFICATION',
+        recipients: <String>[normalizedEmail],
+        subject: '[UDI ESCOM] Código de Verificación de Registro',
+        timestamp: DateTime.now(),
+      ),
+    );
+
+    return (
+      email: normalizedEmail,
+      requiresJefeApproval: requiresApproval,
+      message:
+          'Hemos enviado un código de verificación de 6 dígitos a $normalizedEmail.',
+    );
+  }
+
+  /// Step 2 of Registration: Validates the 6-digit verification code sent by email.
+  Future<
+      ({
+        bool pendingApproval,
+        String? token,
+        UserModel user,
+        SystemAlertModel alert,
+        String message,
+      })> verifyRegistrationEmail({
+    required String email,
+    required String code,
+  }) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    final cleanCode = code.trim();
+
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/auth/verify-email'),
+            headers: const <String, String>{
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode(<String, String>{
+              'email': normalizedEmail,
+              'code': cleanCode,
+            }),
+          )
+          .timeout(const Duration(milliseconds: 2200));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
+        final pendingApproval = data['pendingApproval'] as bool? ?? false;
+        final token = data['token'] as String?;
+        final alert = data['systemAlert'] != null
+            ? SystemAlertModel.fromJson(
+                data['systemAlert'] as Map<String, dynamic>,
+              )
+            : _localAlert;
+        return (
+          pendingApproval: pendingApproval,
+          token: token,
+          user: user,
+          alert: alert,
+          message: data['message'] as String? ?? 'Correo verificado con éxito.',
+        );
+      } else if (response.statusCode == 400 || response.statusCode == 404) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ?? 'Código de verificación inválido.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Fallback to local mirror verification below.
+    }
+
+    UserModel? matched;
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalizedEmail) {
+        matched = u;
+        break;
+      }
+    }
+
+    if (matched == null) {
+      throw Exception(
+        'No se encontró un registro pendiente para $normalizedEmail.',
+      );
+    }
+
+    final expected = _localVerificationCodes[matched.id];
+    if (!matched.emailVerified && (expected == null || expected != cleanCode)) {
+      throw Exception('El código de verificación ingresado es incorrecto.');
+    }
+
+    final verifiedUser = matched.copyWith(emailVerified: true);
+    _localUsers[matched.id] = verifiedUser;
+    _localVerificationCodes.remove(matched.id);
+
+    if (!verifiedUser.isApproved) {
+      _mailtrapLogs.insert(
+        0,
+        MailtrapDispatchSummary(
+          eventType: 'WORKER_APPROVAL_REQUESTED',
+          recipients: <String>[AppEnv.jefeUdiEmail],
+          subject:
+              '[UDI ESCOM] Solicitud de Aprobación de Trabajador UDI - ${verifiedUser.fullName}',
+          timestamp: DateTime.now(),
+        ),
+      );
+      return (
+        pendingApproval: true,
+        token: null,
+        user: verifiedUser,
+        alert: _localAlert,
+        message:
+            'Correo verificado correctamente. Tu solicitud como Trabajador de la UDI fue enviada al Jefe de la UDI para su aprobación.',
+      );
+    }
+
+    final token =
+        'jwt_escom_${verifiedUser.id}_${DateTime.now().millisecondsSinceEpoch}';
+    return (
+      pendingApproval: false,
+      token: token,
+      user: verifiedUser,
+      alert: _localAlert,
+      message: 'Correo verificado exitosamente. Registro completado.',
+    );
+  }
+
+  /// Resends a fresh 6-digit verification code to an unverified email address.
+  Future<String> resendVerificationCode(String email) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/auth/resend-verification'),
+            headers: const <String, String>{
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: jsonEncode(<String, String>{'email': normalizedEmail}),
+          )
+          .timeout(const Duration(milliseconds: 2000));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return data['message'] as String? ??
+            'Se envió un nuevo código a $normalizedEmail.';
+      } else if (response.statusCode == 400 || response.statusCode == 404) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ?? 'No fue posible reenviar el código.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Fallback below.
+    }
+
+    UserModel? matched;
+    for (final u in _localUsers.values) {
+      if (u.email.toLowerCase() == normalizedEmail) {
+        matched = u;
+        break;
+      }
+    }
+    if (matched == null) {
+      throw Exception('No existe un registro pendiente con ese correo.');
+    }
+    if (matched.emailVerified) {
+      throw Exception('Este correo electrónico ya fue verificado.');
+    }
+
+    _localVerificationCodes[matched.id] = _generateLocalSixDigitCode();
+    _mailtrapLogs.insert(
+      0,
+      MailtrapDispatchSummary(
+        eventType: 'EMAIL_VERIFICATION',
+        recipients: <String>[normalizedEmail],
+        subject: '[UDI ESCOM] Código de Verificación de Registro',
+        timestamp: DateTime.now(),
+      ),
+    );
+    return 'Se envió un nuevo código de verificación a $normalizedEmail.';
   }
 
   /// Triggers a password recovery email via Mailtrap (RF1).
@@ -402,7 +704,15 @@ class ApiClientService {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return UserModel.fromJson(data['user'] as Map<String, dynamic>);
+      } else if (response.statusCode == 403) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'La cuenta del Jefe de la UDI solo puede modificarse directamente en la base de datos.',
+        );
       }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
     } on Object {
       // Fallback below.
     }
@@ -410,6 +720,11 @@ class ApiClientService {
     final current = _localUsers[userId];
     if (current == null) {
       throw Exception('Sesión de usuario no encontrada.');
+    }
+    if (current.role == UserRole.jefeUdi) {
+      throw Exception(
+        'La cuenta del Jefe de la UDI solo puede modificarse directamente en la base de datos.',
+      );
     }
     final updated = current.copyWith(
       fullName: fullName.trim(),
@@ -526,13 +841,142 @@ class ApiClientService {
     }
 
     final workers = _localUsers.values
-        .where((u) => u.role == UserRole.trabajadorUdi)
+        .where(
+          (u) =>
+              u.role == UserRole.trabajadorUdi &&
+              u.emailVerified &&
+              u.isApproved,
+        )
         .map(_withActiveCount)
         .toList()
       ..sort(
         (a, b) => a.activeAssignedTickets.compareTo(b.activeAssignedTickets),
       );
     return workers;
+  }
+
+  /// Lists `trabajador_udi` accounts that verified their email and await Jefe approval.
+  Future<List<UserModel>> fetchPendingWorkers() async {
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('${AppEnv.apiBaseUrl}/users/pending-workers'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return (data['pendingWorkers'] as List<dynamic>)
+            .cast<Map<String, dynamic>>()
+            .map(UserModel.fromJson)
+            .toList();
+      }
+    } on Object {
+      // Fallback below.
+    }
+
+    return _localUsers.values
+        .where(
+          (u) =>
+              u.role == UserRole.trabajadorUdi &&
+              u.emailVerified &&
+              !u.isApproved,
+        )
+        .map(_withActiveCount)
+        .toList();
+  }
+
+  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  Future<UserModel> approveWorker(String userId) async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${AppEnv.apiBaseUrl}/users/$userId/approve'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1800));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final approved =
+            UserModel.fromJson(data['user'] as Map<String, dynamic>);
+        _localUsers[userId] = approved;
+        return approved;
+      } else if (response.statusCode == 400 ||
+          response.statusCode == 403 ||
+          response.statusCode == 404) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ?? 'No fue posible aprobar al trabajador.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Fallback below.
+    }
+
+    final existing = _localUsers[userId];
+    if (existing == null || existing.role != UserRole.trabajadorUdi) {
+      throw Exception('Solicitud de trabajador no encontrada.');
+    }
+    if (!existing.emailVerified) {
+      throw Exception(
+        'El trabajador aún no ha verificado su correo electrónico.',
+      );
+    }
+    final approved = existing.copyWith(isApproved: true);
+    _localUsers[userId] = approved;
+    _mailtrapLogs.insert(
+      0,
+      MailtrapDispatchSummary(
+        eventType: 'WORKER_APPROVED',
+        recipients: <String>[approved.email],
+        subject: '[UDI ESCOM] Cuenta de Trabajador UDI Aprobada',
+        timestamp: DateTime.now(),
+      ),
+    );
+    return _withActiveCount(approved);
+  }
+
+  /// Rejects and removes an unapproved `trabajador_udi` request (`jefe_udi` action).
+  Future<void> rejectWorker(String userId) async {
+    try {
+      final response = await _httpClient
+          .delete(
+            Uri.parse('${AppEnv.apiBaseUrl}/users/$userId/reject'),
+            headers: await _authHeaders(),
+          )
+          .timeout(const Duration(milliseconds: 1400));
+
+      if (response.statusCode == 200) {
+        _localUsers.remove(userId);
+        _localPasswordHashes.remove(userId);
+        _localVerificationCodes.remove(userId);
+        return;
+      } else if (response.statusCode == 403 || response.statusCode == 404) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'No fue posible rechazar la solicitud.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
+    } on Object {
+      // Fallback below.
+    }
+
+    final existing = _localUsers[userId];
+    if (existing == null ||
+        existing.role != UserRole.trabajadorUdi ||
+        existing.isApproved) {
+      throw Exception('Solicitud pendiente no encontrada.');
+    }
+    _localUsers.remove(userId);
+    _localPasswordHashes.remove(userId);
+    _localVerificationCodes.remove(userId);
   }
 
   /// Lists active Social Service students sorted by lowest active ticket count.
@@ -1123,18 +1567,35 @@ class ApiClientService {
 
   /// Deletes the authenticated user's profile permanently (`alumno` action).
   Future<void> deleteOwnProfile(String userId) async {
+    final local = _localUsers[userId];
+    if (local?.role == UserRole.jefeUdi) {
+      throw Exception(
+        'La cuenta del Jefe de la UDI solo puede administrarse directamente en la base de datos.',
+      );
+    }
+
     try {
-      await _httpClient
+      final response = await _httpClient
           .delete(
             Uri.parse('${AppEnv.apiBaseUrl}/auth/profile'),
             headers: await _authHeaders(),
           )
           .timeout(const Duration(milliseconds: 1400));
+      if (response.statusCode == 403) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        throw _BackendClientError(
+          data['message'] as String? ??
+              'La cuenta del Jefe de la UDI solo puede administrarse directamente en la base de datos.',
+        );
+      }
+    } on _BackendClientError catch (e) {
+      throw Exception(e.message);
     } on Object {
       // Remove from local mirror as well.
     }
     _localUsers.remove(userId);
     _localPasswordHashes.remove(userId);
+    _localVerificationCodes.remove(userId);
   }
 
   /// Checks whether an active (non-closed) report already exists for [laboratory] + [equipmentCode].
@@ -1208,6 +1669,7 @@ class ApiClientService {
     final q = searchQuery?.trim().toLowerCase() ?? '';
     return _localUsers.values
         .where((u) {
+          if (!u.emailVerified || !u.isApproved) return false;
           if (u.role != UserRole.alumno && u.role != UserRole.servicioSocial) {
             return false;
           }
@@ -1250,6 +1712,11 @@ class ApiClientService {
     final existing = _localUsers[targetUserId];
     if (existing == null) {
       throw Exception('Usuario no encontrado.');
+    }
+    if (existing.role == UserRole.jefeUdi || newRole == UserRole.jefeUdi) {
+      throw Exception(
+        'La cuenta del Jefe de la UDI solo puede modificarse directamente en la base de datos.',
+      );
     }
     final updated = existing.copyWith(role: newRole);
     _localUsers[targetUserId] = updated;

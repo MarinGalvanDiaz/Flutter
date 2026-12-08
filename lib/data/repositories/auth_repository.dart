@@ -48,8 +48,10 @@ class AuthRepository {
     return (user: result.user, alert: result.alert);
   }
 
-  /// Registers a new user account with a BCrypt-hashed password.
-  Future<UserModel> register({
+  /// Step 1 of Registration: Submits user registration and triggers a 6-digit
+  /// email verification code via Mailtrap.
+  Future<({String email, bool requiresJefeApproval, String message})>
+      requestRegistration({
     required String identifier,
     required String fullName,
     required String email,
@@ -57,7 +59,7 @@ class AuthRepository {
     required UserRole role,
     String? phone,
   }) async {
-    final result = await apiClient.register(
+    return apiClient.requestRegistration(
       identifier: identifier,
       fullName: fullName,
       email: email,
@@ -65,12 +67,42 @@ class AuthRepository {
       role: role,
       phone: phone,
     );
-    _currentUser = result.user;
-    await secureStorage.saveSession(
-      token: result.token,
-      user: result.user,
+  }
+
+  /// Step 2 of Registration: Validates the 6-digit email verification code.
+  ///
+  /// - If the account requires no further approval (e.g. `alumno`), saves the
+  ///   session JWT and authenticates immediately.
+  /// - If the account is a `trabajador_udi`, returns `pendingApproval: true`
+  ///   without opening a session until the Jefe de la UDI approves it.
+  Future<({bool pendingApproval, UserModel user, String message})>
+      verifyRegistrationEmail({
+    required String email,
+    required String code,
+  }) async {
+    final result = await apiClient.verifyRegistrationEmail(
+      email: email,
+      code: code,
     );
-    return result.user;
+    if (!result.pendingApproval &&
+        result.token != null &&
+        result.token!.isNotEmpty) {
+      _currentUser = result.user;
+      await secureStorage.saveSession(
+        token: result.token!,
+        user: result.user,
+      );
+    }
+    return (
+      pendingApproval: result.pendingApproval,
+      user: result.user,
+      message: result.message,
+    );
+  }
+
+  /// Resends a 6-digit verification code to an unverified email address.
+  Future<String> resendVerificationCode(String email) {
+    return apiClient.resendVerificationCode(email);
   }
 
   /// Updates the active user's profile and optional BCrypt password (RF1).
