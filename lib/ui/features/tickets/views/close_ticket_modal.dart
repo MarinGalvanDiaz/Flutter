@@ -9,15 +9,13 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Pocket UDI Ticket Closure bottom sheet / screen matching Figma Frame `06 · Cerrar ticket`:
-/// - Header `"Cerrar ticket"` + `"#FOLIO · Evidencia de solución"`
-/// - Summary card + UDI Mascot
-/// - `"Solución aplicada"` text area
-/// - Dashed soft-blue `"Añadir foto de la solución"` box
-/// - `"Antes de cerrar"` soft-blue confirmation card
-/// - Electric blue `"Confirmar cierre"` CTA
+/// Hoja modal inferior para cerrar tickets en Pocket UDI (Frame `06 · Cerrar ticket`):
+/// - Encabezado `"Cerrar ticket"` con folio y resumen del reporte junto a la mascota UDI
+/// - Campo para describir la `"Solución aplicada"`
+/// - Caja punteada para `"Añadir foto de la solución"` (evidencia obligatoria)
+/// - Aviso informativo `"Antes de cerrar"` y botón `"Confirmar cierre"`
 class CloseTicketModal extends StatefulWidget {
-  /// Creates a [CloseTicketModal].
+  /// Crea una instancia de [CloseTicketModal].
   const CloseTicketModal({
     super.key,
     required this.ticket,
@@ -46,6 +44,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
     super.dispose();
   }
 
+  // Captura o selecciona la fotografía de evidencia de solución y limpia cualquier error previo.
   Future<void> _capturePhoto(bool fromCamera) async {
     final photo = fromCamera
         ? await widget.photoService.captureFromCamera()
@@ -58,6 +57,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
     }
   }
 
+  // Valida que exista evidencia fotográfica antes de ejecutar el cierre definitivo del ticket.
   Future<void> _confirmClose() async {
     if (_resolutionPhotoBase64 == null ||
         _resolutionPhotoBase64!.trim().isEmpty) {
@@ -80,6 +80,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
     }
   }
 
+  // Construye el subtítulo contextual con la cuenta institucional o el laboratorio y equipo reportado.
   String _ticketSubtitle() {
     if (widget.ticket.type == TicketType.perdidaCorreo) {
       return 'Cuenta institucional · ${widget.ticket.createdByName}';
@@ -122,7 +123,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
               onBack: () => Navigator.of(context).pop(false),
             ),
 
-            // Ticket summary card + Mascot matching Figma 06 · Cerrar ticket
+            // Tarjeta de resumen del ticket junto a la mascota UDI (Frame 06 · Cerrar ticket).
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
@@ -263,7 +264,7 @@ class _CloseTicketModalState extends State<CloseTicketModal> {
             ],
             const SizedBox(height: 16),
 
-            // "Antes de cerrar" soft-blue notice from Figma 06 · Cerrar ticket
+            // Aviso informativo "Antes de cerrar" con los correos destinatarios (Frame 06 · Cerrar ticket).
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(

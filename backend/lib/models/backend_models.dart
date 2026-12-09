@@ -1,4 +1,4 @@
-/// Enumerates the four user roles in the UDI ESCOM system.
+/// Enumera los cuatro roles de usuario permitidos en el sistema UDI ESCOM.
 class UserRoles {
   static const String jefeUdi = 'jefe_udi';
   static const String trabajadorUdi = 'trabajador_udi';
@@ -12,12 +12,12 @@ class UserRoles {
     alumno,
   ];
 
-  /// Whether [role] is allowed to close tickets (`jefe_udi`, `trabajador_udi`, `servicio_social`).
+  /// Indica si [role] tiene permiso para cerrar tickets (`jefe_udi`, `trabajador_udi` o `servicio_social`).
   static bool canCloseTickets(String role) =>
       role == jefeUdi || role == trabajadorUdi || role == servicioSocial;
 }
 
-/// Enumerates the two report types allowed for ESCOM students.
+/// Enumera los dos tipos de reporte habilitados para los alumnos de la ESCOM.
 class TicketTypes {
   static const String malFuncionamiento = 'mal_funcionamiento';
   static const String perdidaCorreo = 'perdida_correo';
@@ -28,7 +28,7 @@ class TicketTypes {
   ];
 }
 
-/// Enumerates the lifecycle states of a ticket.
+/// Enumera los estados del ciclo de vida de un ticket de incidencia.
 class TicketStatuses {
   static const String abierto = 'abierto';
   static const String asignadoTrabajador = 'asignado_trabajador';
@@ -45,9 +45,9 @@ class TicketStatuses {
   ];
 }
 
-/// Represents a user stored in PostgreSQL.
+/// Representa un usuario registrado en la base de datos del sistema.
 class UserRecord {
-  /// Creates a [UserRecord].
+  /// Crea una instancia de [UserRecord].
   const UserRecord({
     required this.id,
     required this.identifier,
@@ -86,7 +86,7 @@ class UserRecord {
   final DateTime createdAt;
   final int activeAssignedTickets;
 
-  /// Converts this user to a safe JSON map (excluding [passwordHash], [verificationCode], and [resetTokenHash]).
+  /// Convierte el usuario a un mapa JSON seguro, omitiendo [passwordHash], [verificationCode] y [resetTokenHash].
   Map<String, Object?> toSafeJson() => <String, Object?>{
         'id': id,
         'identifier': identifier,
@@ -102,7 +102,7 @@ class UserRecord {
         'createdAt': createdAt.toUtc().toIso8601String(),
       };
 
-  /// Returns a copy with updated fields.
+  /// Devuelve una copia de este registro con los campos especificados actualizados.
   UserRecord copyWith({
     String? identifier,
     String? fullName,
@@ -152,8 +152,9 @@ class UserRecord {
   }
 }
 
-/// Official catalog of ESCOM laboratories, equipment codes, and 1.5h ESCOM blocks.
+/// Catálogo oficial de laboratorios de la ESCOM, códigos de equipo y bloques de 1.5 horas.
 class EscomCatalog {
+  /// Meta oficial de horas requeridas para acreditar el servicio social.
   static const double targetSocialServiceHours = 480.0;
 
   static const Map<String, String> laboratories = <String, String>{
@@ -183,7 +184,7 @@ class EscomCatalog {
     '20:00 - 21:30',
   ];
 
-  /// Valid equipment codes per laboratory: PC-01..PC-37, Proyector, A/C.
+  /// Códigos válidos de equipo por laboratorio: `PC-01` a `PC-37`, `Proyector` y `A/C`.
   static List<String> get validEquipmentCodes => <String>[
         for (var i = 1; i <= 37; i++) 'PC-${i.toString().padLeft(2, '0')}',
         'Proyector',
@@ -191,9 +192,10 @@ class EscomCatalog {
       ];
 }
 
-/// Represents the global internet outage banner state and system settings controlled by `jefe_udi`.
+/// Representa el estado global del aviso de falla de internet y la configuración
+/// administrativa controlada por el `jefe_udi`.
 class SystemAlertRecord {
-  /// Creates a [SystemAlertRecord].
+  /// Crea una instancia de [SystemAlertRecord].
   const SystemAlertRecord({
     required this.internetOutageActive,
     required this.outageMessage,
@@ -210,6 +212,7 @@ class SystemAlertRecord {
   final String? designatedHoursWorkerName;
   final DateTime updatedAt;
 
+  /// Serializa el estado de alerta del sistema a un mapa JSON.
   Map<String, Object?> toJson() => <String, Object?>{
         'internetOutageActive': internetOutageActive,
         'outageMessage': outageMessage,
@@ -220,9 +223,9 @@ class SystemAlertRecord {
       };
 }
 
-/// Represents an incidence report (ticket) in the UDI ESCOM system.
+/// Representa un reporte de incidencia (ticket) dentro del sistema UDI ESCOM.
 class TicketRecord {
-  /// Creates a [TicketRecord].
+  /// Crea una instancia de [TicketRecord].
   const TicketRecord({
     required this.id,
     required this.folio,
@@ -291,7 +294,7 @@ class TicketRecord {
   final DateTime? closedAt;
   final DateTime updatedAt;
 
-  /// Serializes this ticket to a JSON map.
+  /// Serializa este ticket a un mapa JSON completo.
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'folio': folio,
@@ -327,7 +330,7 @@ class TicketRecord {
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
-  /// Returns an updated copy of this ticket.
+  /// Devuelve una copia actualizada de este ticket, refrescando [updatedAt] si no se indica.
   TicketRecord copyWith({
     String? status,
     String? title,
@@ -391,9 +394,9 @@ class TicketRecord {
   }
 }
 
-/// Represents a record of social service hours calculated from entry & exit times.
+/// Representa un registro de horas de servicio social calculado a partir de entrada y salida.
 class SocialServiceHourRecord {
-  /// Creates a [SocialServiceHourRecord].
+  /// Crea una instancia de [SocialServiceHourRecord].
   const SocialServiceHourRecord({
     required this.id,
     required this.studentId,
@@ -420,7 +423,10 @@ class SocialServiceHourRecord {
   final String activityDescription;
   final DateTime workDate;
 
-  /// Calculates decimal hours between [checkIn] and [checkOut] rounded to 2 decimals.
+  /// Calcula las horas decimales entre [checkIn] y [checkOut] redondeadas a 2 decimales.
+  ///
+  /// Valida que la salida sea posterior a la entrada y que un registro
+  /// individual no exceda las 24 horas continuas.
   static double calculateHours(DateTime checkIn, DateTime checkOut) {
     final minutes = checkOut.difference(checkIn).inMinutes;
     if (minutes <= 0) {
@@ -437,6 +443,7 @@ class SocialServiceHourRecord {
     return double.parse(raw.toStringAsFixed(2));
   }
 
+  /// Serializa este registro de horas a un mapa JSON.
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'studentId': studentId,
@@ -452,9 +459,10 @@ class SocialServiceHourRecord {
       };
 }
 
-/// Represents dichotomous occupancy (Occupied / Free) of an ESCOM lab for a date & ESCOM hour block.
+/// Representa la ocupación dicotómica (ocupado o libre) de un laboratorio ESCOM
+/// para una fecha y un bloque horario específico.
 class LaboratorySlotOccupancyRecord {
-  /// Creates a [LaboratorySlotOccupancyRecord].
+  /// Crea una instancia de [LaboratorySlotOccupancyRecord].
   const LaboratorySlotOccupancyRecord({
     required this.id,
     required this.labCode,
@@ -475,6 +483,7 @@ class LaboratorySlotOccupancyRecord {
   final String? updatedByName;
   final DateTime updatedAt;
 
+  /// Serializa este registro de ocupación de laboratorio a un mapa JSON.
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'labCode': labCode,
@@ -487,9 +496,9 @@ class LaboratorySlotOccupancyRecord {
       };
 }
 
-/// Represents a record of an email dispatched through Mailtrap.
+/// Representa el registro de auditoría de un correo enviado mediante Mailtrap.
 class EmailLogRecord {
-  /// Creates an [EmailLogRecord].
+  /// Crea una instancia de [EmailLogRecord].
   const EmailLogRecord({
     required this.id,
     required this.eventType,
@@ -510,6 +519,7 @@ class EmailLogRecord {
   final String? errorMessage;
   final DateTime sentAt;
 
+  /// Serializa este registro de correo a un mapa JSON.
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'ticketId': ticketId,

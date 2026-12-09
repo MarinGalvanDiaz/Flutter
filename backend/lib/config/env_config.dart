@@ -1,15 +1,15 @@
 import 'dart:io';
 
-/// Loads and validates environment variables from the external `.env` file
-/// located outside the repository (`../.env` relative to the project root).
+/// Carga y expone las variables de entorno desde un archivo `.env` externo
+/// ubicado fuera del repositorio (`../.env` respecto a la raíz del proyecto).
 class EnvConfig {
-  /// Creates an [EnvConfig] from a resolved map of variables.
+  /// Crea una instancia de [EnvConfig] a partir de un mapa resuelto de variables.
   const EnvConfig._(this._values);
 
   final Map<String, String> _values;
 
-  /// Loads variables by checking candidate paths outside the repository first,
-  /// and merging with [Platform.environment].
+  /// Carga las variables revisando primero rutas candidatas externas y
+  /// combinándolas con [Platform.environment].
   factory EnvConfig.load({List<String>? candidatePaths}) {
     final merged = <String, String>{...Platform.environment};
 
@@ -24,8 +24,8 @@ class EnvConfig {
       final file = File(rawPath);
       if (file.existsSync()) {
         final parsed = parseDotEnv(file.readAsStringSync());
-        // External .env file takes priority over stale container environment
-        // except for Docker networking overrides (DB_HOST / DB_PORT).
+        // El archivo .env externo tiene prioridad sobre variables previas del contenedor,
+        // salvo cuando Docker define explícitamente DB_HOST como 'postgres'.
         final dockerDbHost = merged['DB_HOST'];
         merged.addAll(parsed);
         if (dockerDbHost == 'postgres') {
@@ -38,7 +38,7 @@ class EnvConfig {
     return EnvConfig._(merged);
   }
 
-  /// Parses standard `.env` file content into a key-value map.
+  /// Analiza el contenido de un archivo `.env` estándar y devuelve un mapa clave-valor.
   static Map<String, String> parseDotEnv(String content) {
     final result = <String, String>{};
     for (final rawLine in content.split(RegExp(r'\r?\n'))) {
@@ -61,7 +61,7 @@ class EnvConfig {
     return result;
   }
 
-  /// Reads a string environment variable or returns [fallback].
+  /// Lee una variable de entorno como cadena o devuelve [fallback] si está vacía o ausente.
   String getString(String key, {String fallback = ''}) {
     final val = _values[key];
     if (val == null || val.trim().isEmpty) {
@@ -70,85 +70,92 @@ class EnvConfig {
     return val.trim();
   }
 
-  /// Reads an integer environment variable or returns [fallback].
+  /// Lee una variable de entorno entera o devuelve [fallback] si no es válida.
   int getInt(String key, {required int fallback}) {
     final raw = _values[key];
     if (raw == null) return fallback;
     return int.tryParse(raw.trim()) ?? fallback;
   }
 
-  /// Reads a boolean environment variable or returns [fallback].
+  /// Lee una variable de entorno booleana (`true`, `1`, `yes`) o devuelve [fallback].
   bool getBool(String key, {bool fallback = false}) {
     final raw = _values[key]?.trim().toLowerCase();
     if (raw == null || raw.isEmpty) return fallback;
     return raw == 'true' || raw == '1' || raw == 'yes';
   }
 
-  /// Host address for the Dart HTTP server.
+  /// Entorno de ejecución actual (`development` o `production`).
+  String get environment =>
+      getString('ENVIRONMENT', fallback: 'development').toLowerCase();
+
+  /// Indica si el servidor se ejecuta en modo producción.
+  bool get isProduction => environment == 'production';
+
+  /// Dirección de enlace (host) para el servidor HTTP en Dart.
   String get backendHost => getString('BACKEND_HOST', fallback: '0.0.0.0');
 
-  /// Port for the Dart HTTP server.
+  /// Puerto de escucha para el servidor HTTP en Dart.
   int get backendPort => getInt('BACKEND_PORT', fallback: 8080);
 
-  /// PostgreSQL host address.
+  /// Dirección del servidor PostgreSQL.
   String get dbHost => getString('DB_HOST', fallback: '127.0.0.1');
 
-  /// PostgreSQL port.
+  /// Puerto de conexión a PostgreSQL.
   int get dbPort => getInt('DB_PORT', fallback: 5432);
 
-  /// PostgreSQL database name.
+  /// Nombre de la base de datos en PostgreSQL.
   String get dbName => getString('DB_NAME', fallback: 'udi_escom_db');
 
-  /// PostgreSQL username.
+  /// Usuario de conexión a PostgreSQL.
   String get dbUser => getString('DB_USER', fallback: 'udi_admin');
 
-  /// PostgreSQL password loaded from external `.env`.
+  /// Contraseña de PostgreSQL cargada desde el `.env` externo.
   String get dbPassword => getString('DB_PASSWORD');
 
-  /// Whether PostgreSQL connection requires SSL/TLS.
+  /// Indica si la conexión a PostgreSQL requiere cifrado SSL/TLS.
   bool get dbUseSsl => getBool('DB_USE_SSL');
 
-  /// Secret key used to sign and verify JWT tokens.
+  /// Clave secreta utilizada para firmar y verificar tokens JWT.
   String get jwtSecret => getString(
         'JWT_SECRET',
         fallback: 'dev-only-ephemeral-secret-configure-external-env',
       );
 
-  /// Token expiration time in hours.
+  /// Tiempo de vigencia de los tokens JWT en horas.
   int get jwtExpirationHours => getInt('JWT_EXPIRATION_HOURS', fallback: 24);
 
-  /// Work factor (log rounds) for BCrypt password hashing.
+  /// Factor de costo logarítmico (rondas) para el hash de contraseñas con BCrypt.
   int get bcryptCost => getInt('BCRYPT_COST', fallback: 12);
 
-  /// Mailtrap SMTP host.
+  /// Servidor SMTP de Mailtrap.
   String get mailtrapHost =>
       getString('MAILTRAP_HOST', fallback: 'sandbox.smtp.mailtrap.io');
 
-  /// Mailtrap SMTP port.
+  /// Puerto SMTP de Mailtrap.
   int get mailtrapPort => getInt('MAILTRAP_PORT', fallback: 2525);
 
-  /// Mailtrap SMTP username.
+  /// Usuario SMTP de Mailtrap.
   String get mailtrapUser => getString('MAILTRAP_USER');
 
-  /// Mailtrap SMTP password.
+  /// Contraseña SMTP de Mailtrap.
   String get mailtrapPass => getString('MAILTRAP_PASS');
 
-  /// Mailtrap HTTP API token (optional alternative to SMTP).
+  /// Token de la API HTTP de Mailtrap (alternativa prioritaria al envío por SMTP).
   String get mailtrapApiToken => getString('MAILTRAP_API_TOKEN');
 
-  /// Institutional sender email address.
+  /// Dirección de correo institucional del remitente.
   String get mailtrapFromEmail => getString(
         'MAILTRAP_FROM_EMAIL',
         fallback: 'udi-notificaciones@escom.ipn.mx',
       );
 
-  /// Institutional sender display name.
+  /// Nombre visible del remitente institucional.
   String get mailtrapFromName => getString(
         'MAILTRAP_FROM_NAME',
         fallback: 'Unidad de Informatica - ESCOM IPN',
       );
 
-  /// Default Jefe de la UDI notification email.
+  /// Correo electrónico predeterminado del Jefe de la UDI para notificaciones.
   String get jefeUdiEmail =>
       getString('JEFE_UDI_EMAIL', fallback: 'galvandiazmarin@gmail.com');
 }

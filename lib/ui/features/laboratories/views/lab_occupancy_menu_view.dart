@@ -6,13 +6,14 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
+// Modos de filtrado rápido para listar laboratorios en el bloque horario activo.
 enum _LabFilterMode { todos, libres, ocupados }
 
-/// Pocket UDI Laboratories screen matching Figma Frame `14 · Laboratorios`
-/// while preserving dichotomous ESCOM Hour (`1.5h` blocks) registration and
-/// the full 12 Labs × 9 ESCOM Hours daily matrix table.
+/// Pantalla de ocupación de laboratorios en Pocket UDI (Frame `14 · Laboratorios`).
+/// Conserva el registro dicotómico (Libre / Ocupado) por bloques de Hora ESCOM (`1.5h`)
+/// y la tabla diaria matricial de 12 laboratorios × 9 bloques horarios.
 class LabOccupancyMenuView extends StatefulWidget {
-  /// Creates a [LabOccupancyMenuView].
+  /// Crea una instancia de [LabOccupancyMenuView].
   const LabOccupancyMenuView({
     super.key,
     required this.currentUser,
@@ -34,6 +35,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
   _LabFilterMode _filterMode = _LabFilterMode.todos;
   bool _showDailyTableMode = false;
 
+  // Abre el selector de fecha para consultar o registrar la ocupación de otro día.
   Future<void> _pickDate() async {
     final current =
         DateTime.tryParse(widget.ticketsViewModel.selectedOccupancyDate) ??
@@ -52,6 +54,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
 
   @override
   Widget build(BuildContext context) {
+    // Solo jefatura y trabajadores de la UDI tienen permiso para modificar la ocupación.
     final canEdit = widget.currentUser.role == UserRole.jefeUdi ||
         widget.currentUser.role == UserRole.trabajadorUdi;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -120,7 +123,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
               ),
             ),
 
-            // Filter pills matching Figma 14 · Laboratorios + Matrix view switch
+            // Píldoras de filtrado del Frame 14 · Laboratorios y selector de vista matricial diaria.
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -174,7 +177,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
             if (_showDailyTableMode)
               _buildDailyMatrixTable(canEdit, isDark)
             else ...<Widget>[
-              // ESCOM Hour Slot quick bar
+              // Barra horizontal de selección rápida para el bloque de Hora ESCOM.
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -193,7 +196,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
               ),
               const SizedBox(height: 16),
 
-              // Quick Occupation Register Card matching Figma 14 · Laboratorios
+              // Tarjeta de registro rápido de ocupación correspondiente al Frame 14 · Laboratorios.
               if (canEdit) ...<Widget>[
                 Container(
                   padding: const EdgeInsets.all(18),
@@ -296,7 +299,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
                 const SizedBox(height: 20),
               ],
 
-              // Laboratory Cards matching Figma 14 · Laboratorios
+              // Tarjetas individuales de laboratorio (Frame 14); si el usuario puede editar, tocar alterna el estado.
               ...labEntries.map((entry) {
                 final occupied = widget.ticketsViewModel
                     .isLabSlotOccupied(entry.key, _selectedHourSlot);
@@ -390,6 +393,7 @@ class _LabOccupancyMenuViewState extends State<LabOccupancyMenuView> {
     );
   }
 
+  /// Construye la tabla matricial diaria (12 laboratorios × 9 bloques de Hora ESCOM) con edición directa por celda.
   Widget _buildDailyMatrixTable(bool canEdit, bool isDark) {
     return Container(
       padding: const EdgeInsets.all(16),

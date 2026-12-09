@@ -6,11 +6,11 @@ import '../../../domain/models/user_model.dart';
 import '../theme/escom_theme.dart';
 import 'pocket_udi_widgets.dart';
 
-/// Displays an incidence report card matching the Pocket UDI Figma card design:
-/// `#FOLIO` + Priority badge, bold title, location/category subtitle, status pill,
-/// timestamp, and optional quick role actions.
+/// Muestra una tarjeta de reporte de incidencia alineada al diseño de Pocket UDI en Figma:
+/// `#FOLIO` + insignia de prioridad, título en negrita, subtítulo de ubicación o categoría,
+/// píldora de estado, marca de tiempo y acciones rápidas opcionales según el rol.
 class TicketCardWidget extends StatelessWidget {
-  /// Creates a [TicketCardWidget].
+  /// Crea un [TicketCardWidget] para visualizar un [ticket] y sus acciones disponibles.
   const TicketCardWidget({
     super.key,
     required this.ticket,
@@ -34,6 +34,7 @@ class TicketCardWidget extends StatelessWidget {
   final VoidCallback? onCloseTicket;
   final bool showRoleActions;
 
+  /// Formatea la fecha de creación mostrando `Hoy · HH:mm` para el día actual o `dd/MM · HH:mm`.
   String _formatTimestamp(DateTime dt) {
     final now = DateTime.now();
     final local = dt.toLocal();
@@ -46,6 +47,7 @@ class TicketCardWidget extends StatelessWidget {
     return '${DateFormat('dd/MM').format(local)} · $timeStr';
   }
 
+  /// Construye el subtítulo de contexto combinando laboratorio/equipo o cuenta institucional.
   String _buildLocationSubtitle() {
     if (ticket.type == TicketType.perdidaCorreo) {
       return 'Cuenta institucional · ${ticket.createdByName}';
@@ -67,6 +69,7 @@ class TicketCardWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Prioridad alta si se solicitó apoyo o es mal funcionamiento aún abierto; baja si ya cerró.
     final isHighPriority = ticket.helpRequested ||
         (ticket.type == TicketType.malFuncionamiento &&
             ticket.status == TicketStatus.abierto);
@@ -81,6 +84,7 @@ class TicketCardWidget extends StatelessWidget {
     final folioDisplay =
         ticket.folio.startsWith('#') ? ticket.folio : '#${ticket.folio}';
 
+    // Solo muestra acciones rápidas en tickets abiertos/sincronizados cuando el rol tiene permisos.
     final hasActions = showRoleActions &&
         !ticket.status.isClosed &&
         !ticket.isPendingOfflineSync &&
@@ -105,7 +109,7 @@ class TicketCardWidget extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                // Top Row: #Folio (+ offline tag) and Priority Pill
+                // Fila superior: #Folio (con etiquetas de estado offline o apoyo) y píldora de prioridad.
                 Row(
                   children: <Widget>[
                     Expanded(
@@ -148,7 +152,7 @@ class TicketCardWidget extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
 
-                // Title
+                // Título principal de la incidencia.
                 Text(
                   ticket.title,
                   maxLines: 2,
@@ -162,7 +166,7 @@ class TicketCardWidget extends StatelessWidget {
                 ),
                 const SizedBox(height: 5),
 
-                // Location / Account subtitle
+                // Subtítulo con ubicación en laboratorio/equipo o cuenta afectada.
                 Text(
                   _buildLocationSubtitle(),
                   maxLines: 1,
@@ -199,7 +203,7 @@ class TicketCardWidget extends StatelessWidget {
                 ],
                 const SizedBox(height: 12),
 
-                // Bottom Row: Status Pill & Timestamp
+                // Fila inferior: píldora de estado del ticket y fecha/hora de creación.
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
@@ -221,7 +225,7 @@ class TicketCardWidget extends StatelessWidget {
                   ],
                 ),
 
-                // Optional Quick Actions for Staff & Social Service
+                // Acciones rápidas opcionales según el rol del personal o de servicio social.
                 if (hasActions) ...<Widget>[
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
@@ -288,6 +292,7 @@ class TicketCardWidget extends StatelessWidget {
   }
 }
 
+/// Botón compacto tipo chip para ejecutar acciones rápidas dentro de una tarjeta de ticket.
 class _CardActionChip extends StatelessWidget {
   const _CardActionChip({
     required this.label,

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/escom_theme.dart';
 
-/// Descriptor for a Pocket UDI floating bottom tab destination.
+/// Descriptor de un destino de pestaña en la barra inferior flotante de Pocket UDI.
 class PocketNavItem {
   const PocketNavItem({
     required this.id,
@@ -20,7 +20,7 @@ class PocketNavItem {
   final IconData fallbackIcon;
 }
 
-/// Renders a downloaded Figma PNG asset icon with a graceful Material fallback.
+/// Renderiza un ícono PNG descargado desde Figma con respaldo elegante usando Material Icons.
 class PocketPngIcon extends StatelessWidget {
   const PocketPngIcon({
     super.key,
@@ -52,7 +52,7 @@ class PocketPngIcon extends StatelessWidget {
   }
 }
 
-/// Official UDI ESCOM robot mascot illustration downloaded from Pocket UDI Figma.
+/// Ilustración oficial del robot mascota UDI ESCOM descargada desde Figma de Pocket UDI.
 class PocketMascotImage extends StatelessWidget {
   const PocketMascotImage({
     super.key,
@@ -67,6 +67,7 @@ class PocketMascotImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Escala a 3x para pantallas de alta densidad evitando decodificar la imagen completa innecesariamente.
     final targetCacheWidth =
         width != null && width!.isFinite ? (width! * 3).round() : 750;
     return Image.asset(
@@ -84,9 +85,9 @@ class PocketMascotImage extends StatelessWidget {
   }
 }
 
-/// Top screen header matching Pocket UDI Figma layouts:
-/// - Home screens: `"Hola, <Nombre>"` + role subtitle + notification/menu actions.
-/// - Sub-screens: Back chevron (`assets/icons/back.png`) + title + subtitle.
+/// Encabezado superior de pantalla alineado con los diseños de Figma en Pocket UDI:
+/// - Pantallas de inicio: `"Hola, <Nombre>"` + subtítulo de rol + acciones de notificación/menú.
+/// - Subpantallas: botón de retroceso (`assets/icons/back.png`) + título + subtítulo.
 class PocketScreenHeader extends StatelessWidget {
   const PocketScreenHeader({
     super.key,
@@ -162,7 +163,7 @@ class PocketScreenHeader extends StatelessWidget {
   }
 }
 
-/// Deep-navy (`#09184D`) rounded hero card with headline, subtitle, and UDI mascot.
+/// Tarjeta destacada redondeada en azul marino profundo (`#09184D`) con título, subtítulo y mascota UDI.
 class PocketHeroBannerCard extends StatelessWidget {
   const PocketHeroBannerCard({
     super.key,
@@ -231,7 +232,7 @@ class PocketHeroBannerCard extends StatelessWidget {
   }
 }
 
-/// White `14px`-rounded metric tile (`02` / `Abiertos`) matching Pocket UDI summaries.
+/// Mosaico blanco con esquinas redondeadas de `14px` para métricas (`02` / `Abiertos`) de los resúmenes de Pocket UDI.
 class PocketMetricTile extends StatelessWidget {
   const PocketMetricTile({
     super.key,
@@ -244,7 +245,7 @@ class PocketMetricTile extends StatelessWidget {
   final String label;
   final VoidCallback? onTap;
 
-  /// Formats integer counts with a leading zero (`02`, `08`, `12`) as in Figma.
+  /// Formatea conteos enteros con cero a la izquierda (`02`, `08`, `12`) tal como en Figma.
   static String formatCount(int count) => count.toString().padLeft(2, '0');
 
   @override
@@ -292,7 +293,7 @@ class PocketMetricTile extends StatelessWidget {
   }
 }
 
-/// 2x2 Quick Access tile (`Accesos rápidos`) matching Jefe & Worker Home screens.
+/// Mosaico de acceso rápido en cuadrícula 2x2 (`Accesos rápidos`) para las pantallas de inicio de Jefe y Trabajador.
 class PocketQuickAccessTile extends StatelessWidget {
   const PocketQuickAccessTile({
     super.key,
@@ -354,7 +355,7 @@ class PocketQuickAccessTile extends StatelessWidget {
   }
 }
 
-/// Compact `28px`-high rounded status/priority pill (`rounded-[8px]`).
+/// Píldora compacta redondeada (`rounded-[8px]`) para mostrar estado o prioridad.
 class PocketPillBadge extends StatelessWidget {
   const PocketPillBadge({
     super.key,
@@ -391,8 +392,8 @@ class PocketPillBadge extends StatelessWidget {
   }
 }
 
-/// Filter pill button (`Todos`, `Abiertos`, `En proceso`, `Libres`, `Ocupados`)
-/// matching Figma screens `03 · Mis tickets` and `14 · Laboratorios`.
+/// Botón de filtro tipo píldora (`Todos`, `Abiertos`, `En proceso`, `Libres`, `Ocupados`)
+/// acorde a las pantallas `03 · Mis tickets` y `14 · Laboratorios` de Figma.
 class PocketFilterPill extends StatelessWidget {
   const PocketFilterPill({
     super.key,
@@ -441,8 +442,8 @@ class PocketFilterPill extends StatelessWidget {
   }
 }
 
-/// Soft-blue (`#E7EEFF`) secondary CTA button (`54px` height, `rounded-[14px]`,
-/// `#09184D` bold label) matching `Ver mis horas`, `Cerrar sesión`, `Volver a mis tickets`.
+/// Botón de acción secundaria en azul suave (`#E7EEFF`) de `54px` de alto (`rounded-[14px]`)
+/// con texto en negrita `#09184D`, usado en acciones como `Ver mis horas`, `Cerrar sesión` o `Volver a mis tickets`.
 class PocketSoftBlueButton extends StatelessWidget {
   const PocketSoftBlueButton({
     super.key,
@@ -494,7 +495,7 @@ class PocketSoftBlueButton extends StatelessWidget {
   }
 }
 
-/// Dashed soft-blue evidence photo box matching Figma `05 · Crear ticket` & `06 · Cerrar ticket`.
+/// Caja azul suave con borde punteado para adjuntar evidencia fotográfica, alineada a `05 · Crear ticket` y `06 · Cerrar ticket` en Figma.
 class PocketDashedPhotoBox extends StatelessWidget {
   const PocketDashedPhotoBox({
     super.key,
@@ -511,6 +512,7 @@ class PocketDashedPhotoBox extends StatelessWidget {
   final VoidCallback onTapGallery;
   final bool hasError;
 
+  /// Muestra una hoja modal inferior para elegir entre tomar foto con cámara o seleccionar desde galería.
   Future<void> _showSourceSheet(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -650,6 +652,7 @@ class PocketDashedPhotoBox extends StatelessWidget {
   }
 }
 
+/// Pintor personalizado que dibuja un rectángulo con esquinas redondeadas y trazo discontinuo.
 class _DashedRRectPainter extends CustomPainter {
   const _DashedRRectPainter({
     required this.color,
@@ -674,6 +677,7 @@ class _DashedRRectPainter extends CustomPainter {
     const dashWidth = 6.0;
     const dashSpace = 4.5;
 
+    // Recorre cada métrica del contorno para extraer segmentos alternados de trazo y espacio.
     for (final metric in path.computeMetrics()) {
       double distance = 0;
       while (distance < metric.length) {
@@ -690,9 +694,9 @@ class _DashedRRectPainter extends CustomPainter {
   }
 }
 
-/// Floating pill bottom tab bar (`Tab bar · centrado`) matching Pocket UDI Figma:
-/// `#09184D` outer `rounded-[24px]` pill (`height: 74`) with `#203574` `rounded-[16px]`
-/// active selection pill (`height: 54`), active white icons/labels and `#BCBDBD` inactive items.
+/// Barra de navegación inferior flotante tipo píldora (`Tab bar · centrado`) de Pocket UDI en Figma:
+/// contenedor exterior `#09184D` (`rounded-[24px]`, `height: 74`) con píldora de selección activa
+/// `#203574` (`rounded-[16px]`, `height: 54`), íconos/etiquetas activos en blanco e inactivos en `#BCBDBD`.
 class PocketFloatingNavBar extends StatelessWidget {
   const PocketFloatingNavBar({
     super.key,

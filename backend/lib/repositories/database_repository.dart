@@ -4,21 +4,21 @@ import '../config/env_config.dart';
 import '../models/backend_models.dart';
 import '../security/password_hasher.dart';
 
-/// Abstract contract for UDI ESCOM persistence operations (PostgreSQL).
+/// Contrato abstracto para las operaciones de persistencia de UDI ESCOM.
 abstract class DatabaseRepository {
-  /// Initializes schema or seed accounts if needed.
+  /// Inicializa el esquema de base de datos o los datos semilla si es necesario.
   Future<void> initialize();
 
-  /// Finds a user by institutional email.
+  /// Busca un usuario activo por su correo electrónico institucional.
   Future<UserRecord?> findUserByEmail(String email);
 
-  /// Finds a user by unique ID.
+  /// Busca un usuario activo por su identificador único (`id`).
   Future<UserRecord?> findUserById(String id);
 
-  /// Finds a user by boleta or employee identifier.
+  /// Busca un usuario por su número de boleta o número de empleado.
   Future<UserRecord?> findUserByIdentifier(String identifier);
 
-  /// Creates a new user with a BCrypt password hash.
+  /// Crea un nuevo usuario con su contraseña previamente cifrada con BCrypt.
   Future<UserRecord> createUser({
     required String identifier,
     required String fullName,
@@ -33,7 +33,8 @@ abstract class DatabaseRepository {
     DateTime? verificationExpiresAt,
   });
 
-  /// Refreshes an unverified user record when they re-submit registration.
+  /// Actualiza los datos de un registro pendiente que aún no verifica su correo
+  /// cuando el usuario vuelve a enviar el formulario de registro.
   Future<UserRecord?> updatePendingRegistration({
     required String userId,
     required String identifier,
@@ -46,36 +47,36 @@ abstract class DatabaseRepository {
     String? phone,
   });
 
-  /// Stores a new 6-digit email verification code for an unverified user.
+  /// Almacena un nuevo código de verificación de 6 dígitos para un usuario no verificado.
   Future<UserRecord?> setVerificationCode({
     required String userId,
     required String verificationCode,
     required DateTime verificationExpiresAt,
   });
 
-  /// Marks a user's email as verified and clears their verification code.
+  /// Marca el correo de un usuario como verificado y limpia el código temporal.
   Future<UserRecord?> markEmailVerified(String userId);
 
-  /// Lists `trabajador_udi` accounts that have verified their email and await Jefe approval.
+  /// Lista las cuentas `trabajador_udi` que ya verificaron su correo y esperan aprobación del Jefe.
   Future<List<UserRecord>> listPendingWorkerApprovals();
 
-  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  /// Aprueba una cuenta verificada de `trabajador_udi` (acción exclusiva de `jefe_udi`).
   Future<UserRecord?> approveWorker(String userId);
 
-  /// Stores a hashed 6-digit password reset token with expiration.
+  /// Almacena el hash de un código temporal de recuperación de contraseña con expiración.
   Future<void> setPasswordResetToken({
     required String userId,
     required String resetTokenHash,
     required DateTime expiresAt,
   });
 
-  /// Updates the user's password hash and clears the reset token.
+  /// Actualiza el hash de contraseña del usuario y elimina el token de recuperación.
   Future<UserRecord?> completePasswordReset({
     required String userId,
     required String newPasswordHash,
   });
 
-  /// Updates profile attributes for an existing user (RF1).
+  /// Actualiza los atributos de perfil editables para un usuario existente.
   Future<UserRecord?> updateUserProfile({
     required String userId,
     String? fullName,
@@ -84,23 +85,23 @@ abstract class DatabaseRepository {
     String? passwordHash,
   });
 
-  /// Lists active users filtered by [role], including their active ticket count.
+  /// Lista los usuarios activos y aprobados filtrados por [role], incluyendo su carga de tickets activos.
   Future<List<UserRecord>> listUsersByRole(String role);
 
-  /// Gets the primary `jefe_udi` email for notifications.
+  /// Obtiene el correo principal del `jefe_udi` activo para notificaciones, o [fallbackEmail] si no existe.
   Future<String> getPrimaryJefeEmail(String fallbackEmail);
 
-  /// Retrieves the global internet outage banner state.
+  /// Recupera el estado global del aviso de falla de internet y configuración del sistema.
   Future<SystemAlertRecord> getSystemAlert();
 
-  /// Updates the global internet outage banner state (`jefe_udi` only).
+  /// Actualiza el estado global del aviso de falla de internet (solo `jefe_udi`).
   Future<SystemAlertRecord> updateSystemAlert({
     required bool internetOutageActive,
     required String outageMessage,
     required String updatedByUserId,
   });
 
-  /// Lists tickets visible to a user according to their role and optional filters.
+  /// Lista los tickets visibles para un solicitante según su rol y filtros opcionales.
   Future<List<TicketRecord>> listTickets({
     required String requesterId,
     required String requesterRole,
@@ -109,13 +110,13 @@ abstract class DatabaseRepository {
     String? searchQuery,
   });
 
-  /// Finds a single ticket by ID.
+  /// Busca un ticket individual por su identificador único.
   Future<TicketRecord?> findTicketById(String ticketId);
 
-  /// Finds a ticket by client temporary ID (used for offline sync idempotency).
+  /// Busca un ticket por su identificador temporal de cliente (idempotencia en sincronización offline).
   Future<TicketRecord?> findTicketByClientTempId(String clientTempId);
 
-  /// Creates a new ticket report.
+  /// Crea un nuevo reporte de incidencia (ticket).
   Future<TicketRecord> createTicket({
     required String type,
     required String title,
@@ -128,7 +129,7 @@ abstract class DatabaseRepository {
     bool createdOffline = false,
   });
 
-  /// Updates editable fields of an open ticket (RF2 CRUD Update).
+  /// Actualiza los campos editables de un ticket existente.
   Future<TicketRecord?> updateTicketDetails({
     required String ticketId,
     required String title,
@@ -138,10 +139,10 @@ abstract class DatabaseRepository {
     String? problemPhotoBase64,
   });
 
-  /// Deletes a ticket by ID (RF2 CRUD Delete).
+  /// Elimina permanentemente un ticket por su identificador.
   Future<bool> deleteTicket(String ticketId);
 
-  /// Manually assigns a ticket to a UDI worker (`trabajador_udi`).
+  /// Asigna manualmente un ticket a un trabajador de la UDI (`trabajador_udi`).
   Future<TicketRecord?> assignTicketToWorker({
     required String ticketId,
     required UserRecord worker,
@@ -150,22 +151,22 @@ abstract class DatabaseRepository {
     bool isAutoAssigned = false,
   });
 
-  /// Automatically selects the `trabajador_udi` with the lowest active ticket
-  /// workload (Round-Robin tie-breaker) and assigns [ticketId] to them.
+  /// Selecciona automáticamente al `trabajador_udi` con menor carga activa
+  /// (usando Round-Robin como desempate) y le asigna [ticketId].
   Future<TicketRecord?> autoAssignTicketToLeastLoadedWorker({
     required String ticketId,
     required String actorUserId,
     required String actorName,
   });
 
-  /// Automatically assigns all unassigned (`abierto`) tickets across available
-  /// UDI workers balanced by lowest active workload.
+  /// Asigna automáticamente todos los tickets pendientes (`abierto`) entre los
+  /// trabajadores disponibles, equilibrando la carga activa.
   Future<List<TicketRecord>> autoAssignAllPendingTickets({
     required String actorUserId,
     required String actorName,
   });
 
-  /// Assigns a ticket to a social service student (`servicio_social`).
+  /// Asigna un ticket a un alumno de servicio social (`servicio_social`).
   Future<TicketRecord?> assignTicketToSocialService({
     required String ticketId,
     required UserRecord socialServiceStudent,
@@ -173,7 +174,7 @@ abstract class DatabaseRepository {
     required String actorName,
   });
 
-  /// Closes a ticket with a mandatory photo of the finished work.
+  /// Cierra un ticket adjuntando obligatoriamente la fotografía del trabajo terminado.
   Future<TicketRecord?> closeTicket({
     required String ticketId,
     required UserRecord closer,
@@ -181,7 +182,7 @@ abstract class DatabaseRepository {
     String? resolutionNotes,
   });
 
-  /// Stores an email dispatch record in `email_logs`.
+  /// Registra un intento de envío de correo en la tabla `email_logs` para auditoría.
   Future<void> logEmail({
     required String eventType,
     required List<String> recipients,
@@ -191,41 +192,41 @@ abstract class DatabaseRepository {
     String? errorMessage,
   });
 
-  /// Lists email delivery logs for auditing.
+  /// Lista los registros recientes de envío de correos para auditoría.
   Future<List<EmailLogRecord>> listEmailLogs();
 
-  /// Deletes a user account permanently (used when an ESCOM student deletes their profile).
+  /// Elimina permanentemente una cuenta de usuario.
   Future<bool> deleteUser(String userId);
 
-  /// Modifies a user's role (e.g., Jefe UDI changing an `alumno` to `servicio_social`).
+  /// Cambia el rol de un usuario (por ejemplo, promover un `alumno` a `servicio_social`).
   Future<UserRecord?> changeUserRole({
     required String targetUserId,
     required String newRole,
   });
 
-  /// Lists all students (`alumno` and `servicio_social`) for role management by Jefe UDI.
+  /// Lista los alumnos y prestadores de servicio social (`alumno` y `servicio_social`) para gestión de roles.
   Future<List<UserRecord>> listStudentsAndSocialService({String? searchQuery});
 
-  /// Checks if an active (non-closed) report already exists for the same laboratory and equipment code.
+  /// Verifica si ya existe un reporte activo (no cerrado) para el mismo laboratorio y equipo.
   Future<TicketRecord?> findActiveDuplicateTicket({
     required String laboratory,
     required String equipmentCode,
   });
 
-  /// Updates which single `trabajador_udi` is authorized by Jefe UDI to register social service hours.
+  /// Designa al único `trabajador_udi` autorizado por el Jefe para registrar horas de servicio social.
   Future<SystemAlertRecord> setDesignatedHoursWorker({
     required UserRecord worker,
     required String updatedByUserId,
   });
 
-  /// Marks a ticket as requesting help from other UDI personnel (`servicio_social` action).
+  /// Marca un ticket con solicitud de apoyo hacia otro personal de la UDI y lo pasa a `en_proceso`.
   Future<TicketRecord?> requestHelpOnTicket({
     required String ticketId,
     required UserRecord requester,
     required String notes,
   });
 
-  /// Records social service hours from entry & exit timestamps (`checkIn` / `checkOut`).
+  /// Registra horas de servicio social a partir de las marcas de entrada y salida (`checkIn` / `checkOut`).
   Future<SocialServiceHourRecord> recordSocialServiceHours({
     required UserRecord student,
     required UserRecord recorder,
@@ -234,7 +235,7 @@ abstract class DatabaseRepository {
     String activityDescription = '',
   });
 
-  /// Updates an existing social service hour record (`checkIn` / `checkOut` recalculated).
+  /// Actualiza un registro existente de horas de servicio social recalculando el total de horas.
   Future<SocialServiceHourRecord?> updateSocialServiceHourRecord({
     required String recordId,
     required DateTime checkIn,
@@ -243,25 +244,25 @@ abstract class DatabaseRepository {
     String activityDescription = '',
   });
 
-  /// Deletes a social service hour record by ID.
+  /// Elimina un registro de horas de servicio social por su identificador.
   Future<SocialServiceHourRecord?> deleteSocialServiceHourRecord(
     String recordId,
   );
 
-  /// Lists recorded social service hours (filtered by [studentId] if provided).
+  /// Lista los registros de horas de servicio social (filtrados por [studentId] si se especifica).
   Future<List<SocialServiceHourRecord>> listSocialServiceHours({
     String? studentId,
   });
 
-  /// Computes total accumulated hours for [studentId].
+  /// Calcula el total de horas acumuladas para [studentId].
   Future<double> getStudentTotalHours(String studentId);
 
-  /// Lists dichotomous occupancy across all 12 ESCOM labs and 9 ESCOM hour slots for [recordDate] (`YYYY-MM-DD`).
+  /// Lista la ocupación dicotómica de los 12 laboratorios y 9 bloques horarios para [recordDate] (`YYYY-MM-DD`).
   Future<List<LaboratorySlotOccupancyRecord>> listLaboratoryOccupancyForDate(
     String recordDate,
   );
 
-  /// Sets dichotomous occupancy (`isOccupied`) for a laboratory on [recordDate] and [hourSlot].
+  /// Establece la ocupación dicotómica (`isOccupied`) de un laboratorio en [recordDate] y [hourSlot].
   Future<LaboratorySlotOccupancyRecord> setLaboratorySlotOccupancy({
     required String labCode,
     required String recordDate,
@@ -271,15 +272,16 @@ abstract class DatabaseRepository {
   });
 }
 
-/// PostgreSQL implementation of [DatabaseRepository] for production servers.
+/// Implementación en PostgreSQL de [DatabaseRepository] para entornos productivos.
 class PostgresDatabaseRepository implements DatabaseRepository {
-  /// Creates a [PostgresDatabaseRepository] using [EnvConfig].
+  /// Crea una instancia de [PostgresDatabaseRepository] a partir de [EnvConfig].
   PostgresDatabaseRepository({required this.config});
 
   final EnvConfig config;
   PostgreSQLConnection? _connection;
   int _roundRobinCursor = 0;
 
+  /// Devuelve la conexión activa a PostgreSQL o lanza [StateError] si no está abierta.
   PostgreSQLConnection get _db {
     final conn = _connection;
     if (conn == null || conn.isClosed) {
@@ -303,6 +305,8 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     await _ensureSchemaAndSeedData();
   }
 
+  /// Crea las tablas e índices idempotentes, aplica migraciones incrementales
+  /// de columnas y siembra los usuarios y parámetros iniciales si la tabla está vacía.
   Future<void> _ensureSchemaAndSeedData() async {
     await _db.execute('''
       CREATE TABLE IF NOT EXISTS users (
@@ -518,7 +522,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       }
     }
 
-    // Ensure the database-managed Jefe de la UDI account reflects the official identity.
+    // Garantiza que la cuenta del Jefe de la UDI administrada en BD conserve la identidad oficial.
     await _db.execute('''
       UPDATE users
       SET full_name = 'José Fausto Romero Lujambio',
@@ -990,6 +994,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     final conditions = <String>['1 = 1'];
     final values = <String, Object?>{};
 
+    // Aplica visibilidad por rol: alumno ve sus reportes; trabajador/servicio ve los asignados; jefe ve todos.
     if (requesterRole == UserRoles.alumno) {
       conditions.add('created_by_id = @requesterId');
       values['requesterId'] = requesterId;
@@ -1058,6 +1063,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     String? problemPhotoBase64,
     bool createdOffline = false,
   }) async {
+    // Garantiza idempotencia en sincronización offline devolviendo el ticket existente si ya llegó clientTempId.
     if (clientTempId != null && clientTempId.isNotEmpty) {
       final existing = await findTicketByClientTempId(clientTempId);
       if (existing != null) return existing;
@@ -1185,6 +1191,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     final workers = await listUsersByRole(UserRoles.trabajadorUdi);
     if (workers.isEmpty) return null;
 
+    // Desempata trabajadores con la misma carga mínima usando un cursor Round-Robin.
     final minLoad = workers
         .map((w) => w.activeAssignedTickets)
         .reduce((a, b) => a < b ? a : b);
@@ -1341,6 +1348,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     }).toList();
   }
 
+  /// Mapea una fila SQL de `users` (incluyendo `active_count`) a [UserRecord].
   UserRecord _mapUserRow(Map<String, Map<String, dynamic>> row) {
     final u = row['users'] ?? row.values.first;
     final extra = row[''] ?? <String, dynamic>{};
@@ -1373,6 +1381,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
     );
   }
 
+  /// Mapea una fila SQL de `tickets` a [TicketRecord].
   TicketRecord _mapTicketRow(Map<String, Map<String, dynamic>> row) {
     final t = row['tickets'] ?? row.values.first;
     return TicketRecord(
@@ -1715,6 +1724,7 @@ class PostgresDatabaseRepository implements DatabaseRepository {
       );
     }
 
+    // Rellena la matriz completa de 12 laboratorios × 9 bloques horarios marcando los no registrados como libres.
     final result = <LaboratorySlotOccupancyRecord>[];
     final now = DateTime.now().toUtc();
     for (final entry in EscomCatalog.laboratories.entries) {
@@ -1792,10 +1802,10 @@ class PostgresDatabaseRepository implements DatabaseRepository {
   }
 }
 
-/// In-memory seeded implementation of [DatabaseRepository] used for unit tests
-/// and fallback resilience when PostgreSQL is offline during local development.
+/// Implementación en memoria con datos semilla de [DatabaseRepository], usada para
+/// pruebas unitarias y como respaldo cuando PostgreSQL no está disponible en desarrollo local.
 class InMemoryDatabaseRepository implements DatabaseRepository {
-  /// Creates an [InMemoryDatabaseRepository].
+  /// Crea una instancia de [InMemoryDatabaseRepository].
   InMemoryDatabaseRepository({PasswordHasher? hasher})
       : _hasher = hasher ?? const PasswordHasher(logRounds: 10);
 
@@ -1893,7 +1903,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
       _usersById[user.id] = user;
     }
 
-    // Seed sample tickets with official ESCOM laboratory names & equipment codes
+    // Siembra reportes de ejemplo con nombres oficiales de laboratorios y códigos de equipo ESCOM.
     await createTicket(
       type: TicketTypes.malFuncionamiento,
       title: 'PC-08 no enciende fuente de poder en 1104',
@@ -1949,6 +1959,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     );
   }
 
+  /// Cuenta los tickets no cerrados asignados al usuario como trabajador o servicio social.
   int _countActiveTicketsForUser(String userId) {
     return _ticketsById.values.where((t) {
       if (t.status == TicketStatuses.cerrado) return false;
@@ -1957,6 +1968,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     }).length;
   }
 
+  /// Adjunta al registro de usuario el conteo actualizado de tickets activos asignados.
   UserRecord _withLiveTicketCount(UserRecord user) {
     return user.copyWith(
       activeAssignedTickets: _countActiveTicketsForUser(user.id),
@@ -2291,6 +2303,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     String? problemPhotoBase64,
     bool createdOffline = false,
   }) async {
+    // Garantiza idempotencia en sincronización offline devolviendo el ticket existente si ya llegó clientTempId.
     if (clientTempId != null && clientTempId.isNotEmpty) {
       final existing = await findTicketByClientTempId(clientTempId);
       if (existing != null) return existing;
@@ -2389,6 +2402,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
     final workers = await listUsersByRole(UserRoles.trabajadorUdi);
     if (workers.isEmpty) return null;
 
+    // Desempata trabajadores con la misma carga mínima usando un cursor Round-Robin.
     final minLoad = workers
         .map((w) => w.activeAssignedTickets)
         .reduce((a, b) => a < b ? a : b);
@@ -2679,6 +2693,7 @@ class InMemoryDatabaseRepository implements DatabaseRepository {
   Future<List<LaboratorySlotOccupancyRecord>> listLaboratoryOccupancyForDate(
     String recordDate,
   ) async {
+    // Rellena la matriz completa de 12 laboratorios × 9 bloques horarios marcando los no registrados como libres.
     final result = <LaboratorySlotOccupancyRecord>[];
     final now = DateTime.now().toUtc();
     for (final entry in EscomCatalog.laboratories.entries) {

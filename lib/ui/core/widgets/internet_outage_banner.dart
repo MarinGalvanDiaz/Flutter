@@ -4,19 +4,22 @@ import '../../../domain/models/system_alert_model.dart';
 import '../theme/escom_theme.dart';
 import 'pocket_udi_widgets.dart';
 
-/// Global incident alert banner shown across Home views when activated by Jefe UDI,
-/// styled after Pocket UDI's clean rounded cards and rose/navy badges.
+/// Banner global de alerta por incidencia mostrado en las vistas de inicio cuando
+/// lo activa el Jefe de la UDI; sigue el estilo de tarjetas redondeadas e insignias
+/// rosa/azul marino de Pocket UDI.
 class InternetOutageBanner extends StatelessWidget {
-  /// Creates an [InternetOutageBanner].
+  /// Crea un [InternetOutageBanner] a partir del estado de [alert].
   const InternetOutageBanner({
     super.key,
     required this.alert,
   });
 
+  /// Modelo con el estado actual de la alerta global del sistema.
   final SystemAlertModel alert;
 
   @override
   Widget build(BuildContext context) {
+    // Oculta por completo el banner cuando no hay una falla global activa.
     if (!alert.internetOutageActive) {
       return const SizedBox.shrink();
     }

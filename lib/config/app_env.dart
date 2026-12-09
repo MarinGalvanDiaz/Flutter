@@ -1,11 +1,11 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
-/// Centralizes environment configuration loaded from the external `../.env` file
-/// located outside the repository (`--dart-define-from-file=../.env`).
+/// Centraliza la configuración de entorno cargada desde el archivo externo `../.env`
+/// ubicado fuera del repositorio (`--dart-define-from-file=../.env`).
 ///
-/// Ensures no secrets, credentials, or API keys are hardcoded in source code
-/// in compliance with RNF2 Security requirements.
+/// Garantiza que no existan secretos, credenciales ni claves API codificadas
+/// directamente en el código fuente, cumpliendo con los requisitos de RNF2 Seguridad.
 class AppEnv {
   const AppEnv._();
 
@@ -31,16 +31,16 @@ class AppEnv {
         }
       }
     } on Object {
-      // On mobile device sandbox, compile-time --dart-define-from-file=../.env is used.
+      // En dispositivos móviles aislados (sandbox), se utilizan las variables inyectadas en compilación mediante --dart-define-from-file=../.env.
     }
     return const <String, String>{};
   }
 
-  /// Base URL for the PostgreSQL-backed custom domain REST API.
+  /// URL base de la API REST de dominio personalizado respaldada por PostgreSQL.
   ///
-  /// When `udi.tudominio.com` placeholder is still set during local emulator
-  /// testing, automatically routes to the local Docker container
-  /// (`http://10.0.2.2:8080/api/v1` on Android emulator or `http://localhost:8080/api/v1`).
+  /// Si el valor de marcador `udi.tudominio.com` sigue activo durante pruebas locales
+  /// en emulador, redirige automáticamente al contenedor Docker local
+  /// (`http://10.0.2.2:8080/api/v1` en emulador Android o `http://localhost:8080/api/v1` en otras plataformas).
   static String get apiBaseUrl {
     const defined = String.fromEnvironment('API_BASE_URL');
     final raw = defined.isNotEmpty
@@ -56,14 +56,14 @@ class AppEnv {
     return raw;
   }
 
-  /// Mailtrap SMTP host loaded from `../.env`.
+  /// Host SMTP de Mailtrap cargado desde `../.env` o mediante `--dart-define`.
   static String get mailtrapHost {
     const defined = String.fromEnvironment('MAILTRAP_HOST');
     if (defined.isNotEmpty) return defined;
     return _externalFileVars['MAILTRAP_HOST'] ?? 'sandbox.smtp.mailtrap.io';
   }
 
-  /// Mailtrap notification sender email from `../.env`.
+  /// Dirección de correo remitente para notificaciones vía Mailtrap desde `../.env`.
   static String get mailtrapFromEmail {
     const defined = String.fromEnvironment('MAILTRAP_FROM_EMAIL');
     if (defined.isNotEmpty) return defined;
@@ -71,14 +71,14 @@ class AppEnv {
         'udi-notificaciones@escom.ipn.mx';
   }
 
-  /// Default notification address for Jefe de la UDI from `../.env`.
+  /// Dirección de correo predeterminada para notificar al Jefe de la UDI desde `../.env`.
   static String get jefeUdiEmail {
     const defined = String.fromEnvironment('JEFE_UDI_EMAIL');
     if (defined.isNotEmpty) return defined;
     return _externalFileVars['JEFE_UDI_EMAIL'] ?? 'galvandiazmarin@gmail.com';
   }
 
-  /// BCrypt logarithmic cost factor from `../.env`.
+  /// Factor de costo logarítmico de BCrypt cargado desde `../.env` (acotado entre 10 y 14).
   static int get bcryptCost {
     const defined = int.fromEnvironment('BCRYPT_COST', defaultValue: 12);
     final externalVal = int.tryParse(_externalFileVars['BCRYPT_COST'] ?? '');

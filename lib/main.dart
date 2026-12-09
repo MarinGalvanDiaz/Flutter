@@ -16,11 +16,13 @@ import 'ui/features/auth/views/login_view.dart';
 import 'ui/features/dashboard/view_models/tickets_view_model.dart';
 import 'ui/features/dashboard/views/main_shell_view.dart';
 
-/// Entry point of the UDI ESCOM mobile application.
+/// Punto de entrada principal de la aplicación móvil UDI ESCOM (PocketUDI).
 ///
-/// Configures global exception handling (`runZonedGuarded` and
-/// [FlutterError.onError]) to guarantee a 0% crash rate as specified in
-/// RNF2 Confiabilidad of DAMN-20271.
+/// Configura el manejo global de excepciones mediante `runZonedGuarded`,
+/// [FlutterError.onError] y [PlatformDispatcher.instance.onError] para evitar
+/// cierres inesperados (tasa de fallos del 0 %, según RNF2 Confiabilidad de DAMN-20271).
+/// Además, inicializa los servicios de almacenamiento seguro, base de datos SQLite,
+/// conectividad, notificaciones locales, cámara, cliente API y los ViewModels raíz.
 void main() {
   runZonedGuarded<Future<void>>(
     () async {
@@ -83,9 +85,14 @@ void main() {
   );
 }
 
-/// Root widget of the UDI ESCOM Incidence Management mobile application.
+/// Widget raíz de la aplicación móvil de gestión de incidencias UDI ESCOM.
+///
+/// Escucha los cambios de [authViewModel] para alternar dinámicamente entre
+/// [LoginView] y [MainShellView], así como el tema claro/oscuro configurado.
 class UdiEscomApp extends StatelessWidget {
-  /// Creates a [UdiEscomApp].
+  /// Crea una instancia de [UdiEscomApp] con sus dependencias principales:
+  /// [authViewModel] para el estado de sesión y tema, [ticketsViewModel] para
+  /// la gestión de reportes y [photoService] para la captura de evidencia.
   const UdiEscomApp({
     super.key,
     required this.authViewModel,
@@ -103,7 +110,7 @@ class UdiEscomApp extends StatelessWidget {
       listenable: authViewModel,
       builder: (context, _) {
         return MaterialApp(
-          title: 'Pocket UDI • ESCOM',
+          title: 'PocketUDI',
           debugShowCheckedModeBanner: false,
           theme: EscomTheme.lightTheme,
           darkTheme: EscomTheme.darkTheme,

@@ -1,40 +1,41 @@
-/// Defines the 4 user roles in the UDI ESCOM incidence management system.
+/// Define los 4 roles de usuario en el sistema de gestión de incidencias UDI ESCOM.
 enum UserRole {
-  /// Jefe de la Unidad de Informática: sees all tickets, assigns manually or
-  /// automatically via button, and controls the global internet outage switch.
+  /// Jefe de la Unidad de Informática: visualiza todos los tickets, asigna de forma
+  /// manual o automática, aprueba trabajadores, gestiona roles y controla el aviso global de red.
   jefeUdi('jefe_udi', 'Jefe de la UDI'),
 
-  /// Trabajador de la UDI: sees assigned tickets, delegates to social service
-  /// students, and can close tickets with finished-work photo evidence.
+  /// Trabajador de la UDI: atiende tickets asignados, puede delegarlos a alumnos de
+  /// servicio social y cerrar reportes adjuntando evidencia fotográfica del trabajo terminado.
   trabajadorUdi('trabajador_udi', 'Trabajador UDI'),
 
-  /// Alumno de Servicio Social: sees assigned tickets and closes them by
-  /// attaching a mandatory photo of the finished work.
+  /// Alumno de Servicio Social: visualiza los tickets asignados, puede solicitar ayuda
+  /// técnica y cerrar reportes adjuntando obligatoriamente una foto del trabajo realizado.
   servicioSocial('servicio_social', 'Servicio Social UDI'),
 
-  /// Alumno de la ESCOM: creates reports (equipment malfunction or institutional
-  /// email loss), sees global internet outage alerts, and works offline/online.
+  /// Alumno de la ESCOM: levanta reportes (mal funcionamiento de equipo o pérdida de
+  /// correo institucional), consulta alertas globales de internet y opera en modo online/offline.
   alumno('alumno', 'Alumno ESCOM');
 
   const UserRole(this.apiValue, this.displayName);
 
-  /// The canonical identifier used in PostgreSQL and the REST API.
+  /// Identificador canónico utilizado en PostgreSQL y en la API REST.
   final String apiValue;
 
-  /// Human-readable label for the UI.
+  /// Etiqueta legible para mostrar en la interfaz de usuario.
   final String displayName;
 
-  /// Whether this role is authorized to close reports (Trabajadores, Servicio Social, Jefe).
+  /// Indica si este rol está autorizado para cerrar reportes (Jefe, Trabajadores y Servicio Social).
   bool get canCloseTickets =>
       this == UserRole.jefeUdi ||
       this == UserRole.trabajadorUdi ||
       this == UserRole.servicioSocial;
 
-  /// Whether this role can assign tickets to social service students.
+  /// Indica si este rol puede asignar tickets a alumnos de servicio social.
   bool get canAssignSocialService =>
       this == UserRole.jefeUdi || this == UserRole.trabajadorUdi;
 
-  /// Parses a [UserRole] from its [raw] string representation.
+  /// Convierte la representación en cadena [raw] proveniente de la API al valor [UserRole] correspondiente.
+  /// Si no coincide con ningún rol conocido, devuelve [UserRole.alumno] por defecto.
   static UserRole fromApi(String raw) {
     for (final role in UserRole.values) {
       if (role.apiValue == raw) return role;
@@ -43,9 +44,10 @@ enum UserRole {
   }
 }
 
-/// Immutable domain model representing an authenticated or listed user.
+/// Modelo de dominio inmutable que representa a un usuario autenticado o listado en el sistema.
 class UserModel {
-  /// Creates a [UserModel].
+  /// Crea una instancia de [UserModel] con los datos de identidad, rol, estado de
+  /// verificación/aprobación y carga actual de tickets asignados.
   const UserModel({
     required this.id,
     required this.identifier,
@@ -59,37 +61,37 @@ class UserModel {
     this.activeAssignedTickets = 0,
   });
 
-  /// Unique identifier (`usr_...`).
+  /// Identificador único del usuario (`usr_...`).
   final String id;
 
-  /// Boleta (students) or Employee ID (UDI staff).
+  /// Número de boleta (alumnos) o número de empleado (personal de la UDI).
   final String identifier;
 
-  /// Full name of the user.
+  /// Nombre completo del usuario.
   final String fullName;
 
-  /// Institutional email (`@escom.ipn.mx` or `@alumno.ipn.mx`).
+  /// Correo electrónico institucional (`@escom.ipn.mx` o `@alumno.ipn.mx`).
   final String email;
 
-  /// Role in the UDI ESCOM hierarchy.
+  /// Rol del usuario dentro de la jerarquía de la UDI ESCOM.
   final UserRole role;
 
-  /// Contact phone or extension.
+  /// Teléfono de contacto o extensión interna opcional.
   final String? phone;
 
-  /// Optional avatar URL or base64 image.
+  /// URL o imagen en Base64 opcional del avatar del usuario.
   final String? avatarUrl;
 
-  /// Whether the user has verified their email address with a 6-digit code.
+  /// Indica si el usuario ya validó su correo electrónico mediante el código de 6 dígitos.
   final bool emailVerified;
 
-  /// Whether the user's account is approved (required for `trabajador_udi`).
+  /// Indica si la cuenta está aprobada (requerido por el Jefe de la UDI para `trabajador_udi`).
   final bool isApproved;
 
-  /// Number of currently active (non-closed) assigned tickets.
+  /// Cantidad de tickets activos (no cerrados) asignados actualmente al usuario.
   final int activeAssignedTickets;
 
-  /// Deserializes a [UserModel] from a JSON map.
+  /// Deserializa un [UserModel] a partir de un mapa [json].
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
       id: json['id'] as String? ?? '',
@@ -106,7 +108,7 @@ class UserModel {
     );
   }
 
-  /// Serializes this [UserModel] to a JSON map.
+  /// Serializa esta instancia de [UserModel] a un mapa JSON.
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'identifier': identifier,
@@ -120,7 +122,7 @@ class UserModel {
         'activeAssignedTickets': activeAssignedTickets,
       };
 
-  /// Returns a new [UserModel] with updated fields.
+  /// Devuelve un nuevo [UserModel] con los campos proporcionados actualizados, conservando [id].
   UserModel copyWith({
     String? identifier,
     String? fullName,

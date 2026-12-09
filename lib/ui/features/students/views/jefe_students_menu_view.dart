@@ -5,13 +5,12 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Pocket UDI Users & Roles manager matching Figma Frame `10 · Usuarios y roles`:
-/// - Header `"Usuarios y roles"` + `"Administra los permisos de la comunidad."`
-/// - White `52px` search bar (`assets/icons/search.png`, `"Nombre, boleta o correo"`)
-/// - User cards (`rounded-[15px]`) + `"Cambiar tipo de usuario"` editor card with
-///   `Alumno ESCOM` and `Servicio social` pills and `"Guardar cambio de rol"` CTA.
+/// Administrador de usuarios y roles en Pocket UDI (Frame `10 · Usuarios y roles`) para la jefatura:
+/// - Encabezado `"Usuarios y roles"` con barra de búsqueda por nombre, boleta o correo
+/// - Aprobación o rechazo de trabajadores UDI con correo verificado
+/// - Tarjetas de usuario y editor `"Cambiar tipo de usuario"` entre `Comunidad ESCOM` y `Servicio social`
 class JefeStudentsMenuView extends StatefulWidget {
-  /// Creates a [JefeStudentsMenuView].
+  /// Crea una instancia de [JefeStudentsMenuView].
   const JefeStudentsMenuView({
     super.key,
     required this.currentUser,
@@ -84,7 +83,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
               onBack: widget.onBack,
             ),
 
-            // Search Bar matching Figma 10 · Usuarios y roles
+            // Barra de búsqueda correspondiente al Frame 10 · Usuarios y roles.
             Container(
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF111C44) : Colors.white,
@@ -125,7 +124,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
             ),
             const SizedBox(height: 14),
 
-            // Filter Pills
+            // Píldoras de filtrado por rol de usuario.
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -156,7 +155,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
             ),
             const SizedBox(height: 16),
 
-            // Pending Trabajador UDI approvals (after email verification)
+            // Solicitudes pendientes de Trabajadores UDI que ya completaron la verificación de correo.
             if (pendingWorkers.isNotEmpty) ...<Widget>[
               Container(
                 padding: const EdgeInsets.all(18),
@@ -303,7 +302,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
                 ),
               )
             else ...<Widget>[
-              // Selected User Role Editor Card matching Figma 10 · Usuarios y roles
+              // Tarjeta editora de rol para el usuario seleccionado (Frame 10 · Usuarios y roles).
               if (selectedUser != null) ...<Widget>[
                 Container(
                   padding: const EdgeInsets.all(18),
@@ -391,6 +390,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
                       ? null
                       : () async {
                           final target = selectedUser!;
+                          // Si no se seleccionó otro rol en las píldoras, alterna automáticamente al rol contrario.
                           final chosenRole = activeRoleChoice == target.role
                               ? (target.role == UserRole.servicioSocial
                                   ? UserRole.alumno
@@ -434,7 +434,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
               ),
               const SizedBox(height: 12),
 
-              // Directory list of user cards
+              // Listado completo de tarjetas de usuarios filtrados.
               ...users.map((u) {
                 final isChosen = selectedUser?.id == u.id;
                 final isSocialService = u.role == UserRole.servicioSocial;
@@ -529,6 +529,7 @@ class _JefeStudentsMenuViewState extends State<JefeStudentsMenuView> {
   }
 }
 
+// Píldora seleccionable para elegir el nuevo rol asignado al usuario.
 class _RoleChoicePill extends StatelessWidget {
   const _RoleChoicePill({
     required this.label,

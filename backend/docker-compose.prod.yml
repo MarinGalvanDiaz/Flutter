@@ -1,0 +1,54 @@
+# ============================================================================
+# Docker Compose de PRODUCCIÓN (Debian + Cloudflare Tunnel -> Nginx :10000)
+# Lee secretos desde ./.env en esta misma carpeta (backend/.env)
+# Uso en el servidor Debian:
+#   docker compose -f docker-compose.prod.yml up -d --build
+# ============================================================================
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: udi_escom_postgres_prod
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    volumes:
+      - udi_pgdata_prod:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-udi_admin} -d $${POSTGRES_DB:-udi_escom_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  udi_api:
+    build: .
+    container_name: udi_escom_api_prod
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ./.env
+    volumes:
+      - ./.env:/app/.env.external:ro
+    environment:
+      ENVIRONMENT: production
+      DB_HOST: postgres
+      DB_PORT: 5432
+      UDI_ENV_PATH: /app/.env.external
+    expose:
+      - "8080"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: udi_escom_nginx_prod
+    restart: unless-stopped
+    depends_on:
+      - udi_api
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:10000:10000"
+
+volumes:
+  udi_pgdata_prod:

@@ -5,11 +5,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../config/app_env.dart';
 import '../../domain/models/user_model.dart';
 
-/// Manages encrypted storage of JWT tokens and sensitive credentials on the
-/// mobile device using Keychain (iOS) and Keystore/EncryptedSharedPreferences (Android),
-/// as well as BCrypt password hashing utilities.
+/// Administra el almacenamiento cifrado de tokens JWT y credenciales sensibles en el
+/// dispositivo móvil usando Keychain (iOS) y Keystore/EncryptedSharedPreferences (Android),
+/// además de utilidades para cifrado y verificación de contraseñas con BCrypt.
 class SecureStorageService {
-  /// Creates a [SecureStorageService].
+  /// Crea una instancia de [SecureStorageService], permitiendo inyectar un
+  /// [FlutterSecureStorage] personalizado para pruebas.
   SecureStorageService({FlutterSecureStorage? storage})
       : _storage = storage ??
             const FlutterSecureStorage(
@@ -22,13 +23,13 @@ class SecureStorageService {
   final FlutterSecureStorage _storage;
   final Map<String, String> _memoryFallback = <String, String>{};
 
-  /// Hashes a plain-text [password] using the BCrypt algorithm with a random salt.
+  /// Genera el hash de una contraseña en texto plano [password] usando BCrypt con sal aleatoria.
   String hashPasswordWithBcrypt(String password) {
     final salt = BCrypt.gensalt(logRounds: AppEnv.bcryptCost);
     return BCrypt.hashpw(password, salt);
   }
 
-  /// Verifies a plain-text [password] against a BCrypt [hash].
+  /// Verifica si una contraseña en texto plano [password] coincide con el hash BCrypt [hash].
   bool verifyPasswordWithBcrypt(String password, String hash) {
     if (password.isEmpty || hash.isEmpty) return false;
     try {
@@ -38,7 +39,7 @@ class SecureStorageService {
     }
   }
 
-  /// Persists the authenticated [token] and [user] profile securely.
+  /// Almacena de forma segura el [token] JWT autenticado y el perfil del usuario [user].
   Future<void> saveSession({
     required String token,
     required UserModel user,
@@ -50,22 +51,22 @@ class SecureStorageService {
       await _storage.write(key: _jwtKey, value: token);
       await _storage.write(key: _userJsonKey, value: userRaw);
     } on Object {
-      // Fallback kept in _memoryFallback when running in widget test environment.
+      // Respaldo conservado en _memoryFallback al ejecutar en entorno de pruebas de widgets.
     }
   }
 
-  /// Retrieves the stored JWT token, or `null` if no session is active.
+  /// Recupera el token JWT almacenado, o `null` si no hay ninguna sesión activa.
   Future<String?> readToken() async {
     try {
       final token = await _storage.read(key: _jwtKey);
       if (token != null && token.isNotEmpty) return token;
     } on Object {
-      // Ignore platform channel exception in headless test environments.
+      // Ignorar excepción de canal de plataforma en entornos de pruebas headless.
     }
     return _memoryFallback[_jwtKey];
   }
 
-  /// Retrieves the cached authenticated [UserModel], or `null` if none exists.
+  /// Recupera el [UserModel] autenticado en caché, o `null` si no existe ninguno.
   Future<UserModel?> readUser() async {
     String? raw;
     try {
@@ -82,7 +83,7 @@ class SecureStorageService {
     }
   }
 
-  /// Securely wipes the active session token and user profile on logout (RF1).
+  /// Borra de forma segura el token de sesión activo y el perfil de usuario al cerrar sesión (RF1).
   Future<void> clearSession() async {
     _memoryFallback.remove(_jwtKey);
     _memoryFallback.remove(_userJsonKey);
@@ -90,7 +91,7 @@ class SecureStorageService {
       await _storage.delete(key: _jwtKey);
       await _storage.delete(key: _userJsonKey);
     } on Object {
-      // Ignore in test environment.
+      // Ignorar en entornos de prueba sin almacenamiento nativo.
     }
   }
 }

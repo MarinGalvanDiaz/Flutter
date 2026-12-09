@@ -1,14 +1,16 @@
 import 'package:bcrypt/bcrypt.dart';
 
-/// Provides secure password hashing and verification using the BCrypt algorithm.
+/// Proporciona cifrado (hashing) y verificación segura de contraseñas mediante BCrypt.
 class PasswordHasher {
-  /// Creates a [PasswordHasher] with the specified [logRounds] cost factor.
+  /// Crea un [PasswordHasher] con el factor de costo [logRounds] indicado.
   const PasswordHasher({this.logRounds = 12});
 
-  /// The logarithmic work factor for BCrypt salt generation (between 10 and 14).
+  /// Factor de trabajo logarítmico para generar la sal de BCrypt (acotado entre 10 y 14).
   final int logRounds;
 
-  /// Hashes a plain-text [password] using BCrypt with a fresh cryptographic salt.
+  /// Genera el hash BCrypt de una contraseña en texto plano [password] usando una sal aleatoria única.
+  ///
+  /// Lanza un [ArgumentError] si la contraseña tiene menos de 8 caracteres.
   String hashPassword(String password) {
     if (password.length < 8) {
       throw ArgumentError('La contraseña debe tener al menos 8 caracteres.');
@@ -18,7 +20,7 @@ class PasswordHasher {
     return BCrypt.hashpw(password, salt);
   }
 
-  /// Verifies whether a plain-text [password] matches a stored BCrypt [hashed].
+  /// Verifica si la contraseña en texto plano [password] coincide con el hash BCrypt [hashed].
   bool verifyPassword(String password, String hashed) {
     if (password.isEmpty || hashed.isEmpty) {
       return false;

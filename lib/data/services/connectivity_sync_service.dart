@@ -2,10 +2,11 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
-/// Monitors network connectivity in real time and triggers automatic upload
-/// of offline reports stored in SQLite as soon as internet access returns.
+/// Monitorea la conectividad de red en tiempo real y dispara automáticamente la carga
+/// de los reportes offline almacenados en SQLite en cuanto regresa el acceso a internet.
 class ConnectivitySyncService extends ChangeNotifier {
-  /// Creates a [ConnectivitySyncService].
+  /// Crea una instancia de [ConnectivitySyncService], permitiendo inyectar un
+  /// objeto [Connectivity] personalizado para pruebas unitarias.
   ConnectivitySyncService({Connectivity? connectivity})
       : _connectivity = connectivity ?? Connectivity();
 
@@ -15,17 +16,16 @@ class ConnectivitySyncService extends ChangeNotifier {
   bool _hasNetworkConnection = true;
   bool _simulateOfflineMode = false;
 
-  /// Callback invoked automatically whenever the device transitions from
-  /// offline to online.
+  /// Callback invocado automáticamente cada vez que el dispositivo pasa de estado sin conexión a en línea.
   Future<void> Function()? onInternetRestored;
 
-  /// Whether the app currently has effective internet connectivity.
+  /// Indica si la aplicación cuenta actualmente con conectividad efectiva a internet.
   bool get isOnline => _hasNetworkConnection && !_simulateOfflineMode;
 
-  /// Whether offline simulation mode is currently enabled for live testing.
+  /// Indica si el modo de simulación sin conexión está activo para pruebas en vivo.
   bool get isSimulatedOffline => _simulateOfflineMode;
 
-  /// Starts listening to OS connectivity changes.
+  /// Inicia la escucha de cambios de conectividad del sistema operativo.
   Future<void> initialize() async {
     try {
       final initial = await _connectivity.checkConnectivity();
@@ -43,8 +43,9 @@ class ConnectivitySyncService extends ChangeNotifier {
     }
   }
 
-  /// Toggles simulated offline mode so evaluators can test offline report
-  /// persistence and automatic re-upload without disconnecting Wi-Fi.
+  /// Alterna el modo simulado sin conexión ([offline]) para que los evaluadores
+  /// puedan probar la persistencia local de reportes y su resincronización automática
+  /// sin desconectar el Wi-Fi del dispositivo.
   Future<void> setSimulatedOfflineMode(bool offline) async {
     final wasOnline = isOnline;
     _simulateOfflineMode = offline;

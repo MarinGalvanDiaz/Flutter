@@ -3,69 +3,69 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/models/ticket_model.dart';
 import '../../../domain/models/user_model.dart';
 
-/// Official Pocket UDI (ESCOM - IPN) design tokens and Material 3 themes
-/// matched directly to the Pocket UDI Figma specification.
+/// Tokens de diseño oficiales de Pocket UDI (ESCOM - IPN) y temas de Material 3
+/// alineados directamente con la especificación de Figma de Pocket UDI.
 class EscomTheme {
   const EscomTheme._();
 
-  /// Deep Navy primary brand color (`#09184D`).
+  /// Color de marca principal azul marino profundo (`#09184D`).
   static const Color escomBlue = Color(0xFF09184D);
 
-  /// Active navigation item pill navy (`#203574`).
+  /// Azul marino para la píldora del elemento activo en la barra de navegación (`#203574`).
   static const Color navSelectedNavy = Color(0xFF203574);
 
-  /// Primary interactive CTA electric blue (`#2563EB`).
+  /// Azul eléctrico interactivo para llamadas a la acción principales (`#2563EB`).
   static const Color escomCyan = Color(0xFF2563EB);
 
-  /// Soft periwinkle blue surface tint (`#E7EEFF`).
+  /// Tinte azul bígaro suave para superficies secundarias (`#E7EEFF`).
   static const Color softBlue = Color(0xFFE7EEFF);
 
-  /// Dashed border & soft accent blue (`#AEC3F4`).
+  /// Azul suave para bordes punteados y acentos sutiles (`#AEC3F4`).
   static const Color softBlueBorder = Color(0xFFAEC3F4);
 
-  /// App canvas neutral light background (`#F2F3F4`).
+  /// Fondo gris claro neutro para el lienzo general de la aplicación (`#F2F3F4`).
   static const Color canvasGray = Color(0xFFF2F3F4);
 
-  /// Form field border light gray (`#DEE3EB`).
+  /// Gris claro para bordes de campos de formulario (`#DEE3EB`).
   static const Color fieldBorder = Color(0xFFDEE3EB);
 
-  /// Primary charcoal body text (`#2F2F2E`).
+  /// Color carbón principal para texto de cuerpo (`#2F2F2E`).
   static const Color textPrimary = Color(0xFF2F2F2E);
 
-  /// Secondary slate muted text (`#626B7B`).
+  /// Color pizarra atenuado para texto secundario (`#626B7B`).
   static const Color textSecondary = Color(0xFF626B7B);
 
-  /// Light lavender-blue text on dark navy surfaces (`#D3DCF2`).
+  /// Texto azul lavanda claro sobre superficies azul marino oscuro (`#D3DCF2`).
   static const Color onNavyMuted = Color(0xFFD3DCF2);
 
-  /// Brand tag accent on dark navy (`#A9BFFF`).
+  /// Acento de etiqueta de marca sobre fondo azul marino oscuro (`#A9BFFF`).
   static const Color onNavyTag = Color(0xFFA9BFFF);
 
-  /// Inactive navigation label/icon gray (`#BCBDBD`).
+  /// Gris para íconos y etiquetas inactivas en la barra de navegación (`#BCBDBD`).
   static const Color navInactive = Color(0xFFBCBDBD);
 
-  /// Official IPN Guinda / Crimson danger title (`#9D2430` / `#AA2835`).
+  /// Color oficial guinda/carmesí del IPN para títulos de alerta y peligro (`#9D2430` / `#AA2835`).
   static const Color ipnGuinda = Color(0xFF9D2430);
 
-  /// Soft rose background for high-priority badges (`#FCE8EB`).
+  /// Fondo rosa suave para insignias de prioridad alta (`#FCE8EB`).
   static const Color highPriorityBg = Color(0xFFFCE8EB);
 
-  /// Crimson alert color for global internet outage warnings & destructive actions.
+  /// Rojo carmesí para avisos globales de falla de internet y acciones destructivas.
   static const Color outageAlertRed = Color(0xFFAA2835);
 
-  /// Emerald green text for closed tickets & free laboratories (`#166D31`).
+  /// Verde esmeralda para texto de tickets cerrados y laboratorios libres (`#166D31`).
   static const Color successGreen = Color(0xFF166D31);
 
-  /// Soft mint background for closed/free badges (`#E6F4E9`).
+  /// Fondo menta suave para insignias de cerrado o disponible (`#E6F4E9`).
   static const Color successBg = Color(0xFFE6F4E9);
 
-  /// Warm amber text for occupied labs / warnings (`#765500`).
+  /// Ámbar cálido para texto de laboratorios ocupados y advertencias (`#765500`).
   static const Color warningAmber = Color(0xFF765500);
 
-  /// Soft cream-amber background for occupied badges (`#FFF4CC`).
+  /// Fondo crema ámbar suave para insignias de estado ocupado o pendiente (`#FFF4CC`).
   static const Color warningBg = Color(0xFFFFF4CC);
 
-  /// Light Material 3 theme matching Pocket UDI Figma screens.
+  /// Tema claro de Material 3 que replica las pantallas de Pocket UDI en Figma.
   static ThemeData get lightTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: escomBlue,
@@ -171,7 +171,7 @@ class EscomTheme {
     );
   }
 
-  /// Dark Material 3 theme preserving Pocket UDI navy/electric-blue identity.
+  /// Tema oscuro de Material 3 que conserva la identidad azul marino y azul eléctrico de Pocket UDI.
   static ThemeData get darkTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: escomCyan,
@@ -235,7 +235,7 @@ class EscomTheme {
     );
   }
 
-  /// Foreground text color for a [TicketStatus] badge in Pocket UDI style.
+  /// Devuelve el color de texto para la insignia de un [TicketStatus] al estilo Pocket UDI.
   static Color colorForStatus(TicketStatus status) {
     switch (status) {
       case TicketStatus.abierto:
@@ -248,7 +248,7 @@ class EscomTheme {
     }
   }
 
-  /// Background pill color for a [TicketStatus] badge in Pocket UDI style.
+  /// Devuelve el color de fondo de la píldora para la insignia de un [TicketStatus] al estilo Pocket UDI.
   static Color backgroundForStatus(TicketStatus status) {
     switch (status) {
       case TicketStatus.abierto:
@@ -261,7 +261,7 @@ class EscomTheme {
     }
   }
 
-  /// Short Pocket UDI status label matching Figma cards.
+  /// Etiqueta corta del estado del ticket que coincide con las tarjetas de Figma en Pocket UDI.
   static String shortStatusLabel(TicketStatus status) {
     switch (status) {
       case TicketStatus.abierto:
@@ -276,7 +276,7 @@ class EscomTheme {
     }
   }
 
-  /// Returns the semantic accent color for a [UserRole].
+  /// Devuelve el color de acento semántico asociado a un [UserRole].
   static Color colorForRole(UserRole role) {
     switch (role) {
       case UserRole.jefeUdi:

@@ -1,10 +1,14 @@
 import 'ticket_model.dart';
 
-/// Represents a report created locally when the mobile device has no internet
-/// connectivity. Persisted in local SQLite (`pending_reports` table) and
-/// automatically uploaded as soon as internet connectivity is restored.
+/// Representa un reporte creado localmente cuando el dispositivo móvil no tiene
+/// conexión a internet. Se persiste en la base de datos SQLite local (tabla
+/// `pending_reports`) y se envía automáticamente en cuanto se restablece la conectividad.
 class PendingReportModel {
-  /// Creates a [PendingReportModel].
+  /// Crea una instancia de [PendingReportModel] con los datos mínimos del reporte
+  /// en cola offline: [clientTempId], [type], [title], [description], datos del
+  /// alumno creador ([createdById], [createdByName], [createdByEmail], [createdByBoleta]),
+  /// marca temporal [createdAt] y campos opcionales ([laboratory], [equipmentCode],
+  /// [problemPhotoBase64]).
   const PendingReportModel({
     required this.clientTempId,
     required this.type,
@@ -20,10 +24,10 @@ class PendingReportModel {
     this.problemPhotoBase64,
   });
 
-  /// Unique client-generated UUID/timestamp key for idempotency on upload.
+  /// Clave única generada en el cliente (UUID/marca temporal) para garantizar idempotencia al subir el reporte.
   final String clientTempId;
 
-  /// Either [TicketType.malFuncionamiento] or [TicketType.perdidaCorreo].
+  /// Categoría del reporte pendiente: [TicketType.malFuncionamiento] o [TicketType.perdidaCorreo].
   final TicketType type;
 
   final String title;
@@ -37,8 +41,9 @@ class PendingReportModel {
   final String createdByBoleta;
   final DateTime createdAt;
 
-  /// Converts this pending offline report into a temporary [TicketModel] so the
-  /// student sees it immediately in their ticket list with an "En cola offline" badge.
+  /// Convierte este reporte pendiente sin conexión en un [TicketModel] temporal
+  /// de vista previa para que el alumno lo visualice de inmediato en su lista
+  /// con el folio provisional `OFFLINE-XXXX` y la etiqueta de sincronización pendiente.
   TicketModel toPreviewTicket() {
     return TicketModel(
       id: clientTempId,
@@ -63,7 +68,7 @@ class PendingReportModel {
     );
   }
 
-  /// Serializes this pending report for SQLite storage or REST batch sync.
+  /// Serializa este reporte pendiente a un mapa compatible con SQLite o sincronización REST.
   Map<String, dynamic> toMap() => <String, dynamic>{
         'clientTempId': clientTempId,
         'type': type.apiValue,
@@ -79,7 +84,7 @@ class PendingReportModel {
         'createdAt': createdAt.toUtc().toIso8601String(),
       };
 
-  /// Deserializes a [PendingReportModel] from a SQLite row or JSON map.
+  /// Deserializa un [PendingReportModel] a partir de una fila de SQLite o un mapa JSON [map].
   factory PendingReportModel.fromMap(Map<String, dynamic> map) {
     return PendingReportModel(
       clientTempId: map['clientTempId'] as String,

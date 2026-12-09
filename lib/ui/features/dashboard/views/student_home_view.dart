@@ -13,11 +13,11 @@ import '../../tickets/views/create_report_view.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Pocket UDI Student views matching:
-/// - Figma Frame `02 · Inicio · Alumno ESCOM` when [isHomeOverview] is `true`
-/// - Figma Frame `03 · Mis tickets` when [isHomeOverview] is `false`
+/// Vistas del módulo para alumnos ESCOM en Pocket UDI:
+/// - Pantalla principal con métricas y acceso rápido a reportes cuando [isHomeOverview] es `true` (Frame `02 · Inicio · Alumno ESCOM`)
+/// - Listado filtrable de seguimiento cuando [isHomeOverview] es `false` (Frame `03 · Mis tickets`)
 class StudentHomeView extends StatelessWidget {
-  /// Creates a [StudentHomeView].
+  /// Crea una instancia de [StudentHomeView].
   const StudentHomeView({
     super.key,
     required this.currentUser,
@@ -39,11 +39,13 @@ class StudentHomeView extends StatelessWidget {
   final Widget? headerTrailing;
   final bool isHomeOverview;
 
+  // Extrae el primer nombre del alumno para personalizar el saludo del encabezado.
   String _shortGreetingName() {
     final parts = currentUser.fullName.trim().split(RegExp(r'\s+'));
     return parts.isNotEmpty ? parts.first : currentUser.fullName;
   }
 
+  // Redirige al menú de reporte si hay navegación delegada y el tipo es falla de equipo; de lo contrario abre el formulario directamente.
   void _openCreateReport(BuildContext context, TicketType initialType) {
     if (onNavigateToReportMenu != null &&
         initialType == TicketType.malFuncionamiento) {
@@ -62,6 +64,7 @@ class StudentHomeView extends StatelessWidget {
     );
   }
 
+  // Navega a la pantalla de detalle completo del ticket seleccionado.
   void _openTicketDetail(BuildContext context, TicketModel ticket) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -98,6 +101,7 @@ class StudentHomeView extends StatelessWidget {
 
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
 
+          // Muestra el banner de sincronización en la parte superior cuando no hay red o existen reportes pendientes en SQLite.
           if (!ticketsViewModel.isOnline ||
               ticketsViewModel.pendingOfflineReports.isNotEmpty)
             OfflineSyncBanner(
@@ -111,7 +115,7 @@ class StudentHomeView extends StatelessWidget {
                   ticketsViewModel.toggleSimulatedOfflineMode,
             ),
 
-          // Hero Card with UDI Mascot matching Figma 02 · Inicio · Alumno ESCOM
+          // Tarjeta principal con la mascota UDI correspondiente al Frame 02 · Inicio · Alumno ESCOM.
           const PocketHeroBannerCard(
             headline: '¿Algo no\nfunciona?',
             subtitle: 'Reporta un problema.\nLa UDI te ayuda.',
@@ -244,6 +248,7 @@ class StudentHomeView extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
+          // Cuando hay conexión y no existen pendientes, mantiene visible el control de sincronización al final de la vista.
           if (ticketsViewModel.isOnline &&
               ticketsViewModel.pendingOfflineReports.isEmpty)
             OfflineSyncBanner(
@@ -261,7 +266,7 @@ class StudentHomeView extends StatelessWidget {
     );
   }
 
-  /// Figma Frame `03 · Mis tickets`.
+  /// Construye la pestaña "Mis tickets" (Frame `03 · Mis tickets`) con búsqueda por texto y filtros por estado.
   Widget _buildMisTicketsTab(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tickets = ticketsViewModel.filteredTickets;
@@ -329,6 +334,7 @@ class StudentHomeView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                // Agrupa los estados intermedios de asignación y atención bajo la categoría "En proceso".
                 PocketFilterPill(
                   label: 'En proceso',
                   selected: selectedStatus == TicketStatus.asignadoTrabajador ||

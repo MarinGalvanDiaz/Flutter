@@ -11,10 +11,10 @@ import '../security/jwt_service.dart';
 import '../security/password_hasher.dart';
 import '../services/mailtrap_service.dart';
 
-/// Builds the complete REST API router and security middleware pipeline
-/// for the UDI ESCOM Incidence Management Backend.
+/// Construye el enrutador completo de la API REST y la cadena de middlewares de
+/// seguridad para el backend de gestión de incidencias de la UDI ESCOM.
 class ApiRouter {
-  /// Creates an [ApiRouter] with all required services injected.
+  /// Crea un [ApiRouter] con todos los servicios requeridos inyectados.
   ApiRouter({
     required this.config,
     required this.repository,
@@ -29,8 +29,8 @@ class ApiRouter {
   final PasswordHasher passwordHasher;
   final MailtrapService mailtrapService;
 
-  /// Returns the root Shelf [Handler] with CORS, global error handling,
-  /// security headers, and JSON routes.
+  /// Devuelve el [Handler] raíz de Shelf con CORS, manejo global de errores,
+  /// encabezados de seguridad HTTP y todas las rutas JSON de `/api/v1`.
   Handler get handler {
     final router = Router()
       ..get('/api/v1/health', _handleHealth)
@@ -91,6 +91,7 @@ class ApiRouter {
         .addHandler(router.call);
   }
 
+  /// Middleware que inyecta encabezados de seguridad HTTP y traduce excepciones a respuestas JSON.
   Middleware get _securityAndErrorMiddleware {
     return (Handler innerHandler) {
       return (Request request) async {
@@ -134,6 +135,7 @@ class ApiRouter {
     };
   }
 
+  /// Verifica el estado de salud del servicio y, fuera de producción, expone el estado de Mailtrap.
   Future<Response> _handleHealth(Request request) async {
     final alert = await repository.getSystemAlert();
     final liveConfig = EnvConfig.load();
@@ -160,28 +162,31 @@ class ApiRouter {
       'status': 'ok',
       'service': 'UDI ESCOM Incidence API',
       'internetOutageActive': alert.internetOutageActive,
-      'envLoaded': <String, Object?>{
-        'mailtrapHost': liveConfig.mailtrapHost,
-        'mailtrapPort': liveConfig.mailtrapPort,
-        'mailtrapFromEmail': liveConfig.mailtrapFromEmail,
-        'jefeUdiEmail': liveConfig.jefeUdiEmail,
-        'mailtrapConfigured': hasRealSmtp || hasRealToken,
-        'mailtrapMode': hasRealToken
-            ? 'Mailtrap HTTP API (Credenciales Reales)'
-            : (hasRealSmtp
-                ? 'Mailtrap SMTP Real (${liveConfig.mailtrapHost}:${liveConfig.mailtrapPort})'
-                : 'Modo Sandbox / Placeholder (Edita y guarda ../.env)'),
-        'mailtrapUserPreview': maskedUser,
-      },
+      if (!liveConfig.isProduction)
+        'envLoaded': <String, Object?>{
+          'mailtrapHost': liveConfig.mailtrapHost,
+          'mailtrapPort': liveConfig.mailtrapPort,
+          'mailtrapFromEmail': liveConfig.mailtrapFromEmail,
+          'jefeUdiEmail': liveConfig.jefeUdiEmail,
+          'mailtrapConfigured': hasRealSmtp || hasRealToken,
+          'mailtrapMode': hasRealToken
+              ? 'Mailtrap HTTP API (Credenciales Reales)'
+              : (hasRealSmtp
+                  ? 'Mailtrap SMTP Real (${liveConfig.mailtrapHost}:${liveConfig.mailtrapPort})'
+                  : 'Modo Sandbox / Placeholder (Edita y guarda ../.env)'),
+          'mailtrapUserPreview': maskedUser,
+        },
       'timestamp': DateTime.now().toUtc().toIso8601String(),
     });
   }
 
+  /// Obtiene el estado actual del aviso global de falla de internet.
   Future<Response> _handleGetInternetOutage(Request request) async {
     final alert = await repository.getSystemAlert();
     return _jsonResponse(200, alert.toJson());
   }
 
+  /// Activa, desactiva o actualiza el mensaje del aviso global de falla de internet (solo `jefe_udi`).
   Future<Response> _handleUpdateInternetOutage(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -206,6 +211,10 @@ class ApiRouter {
     return _jsonResponse(200, updated.toJson());
   }
 
+  /// Autentica al usuario por correo o boleta/no. empleado y emite un token JWT.
+  ///
+  /// Exige que el correo esté verificado y, en caso de `trabajador_udi`, que el
+  /// Jefe de la UDI haya aprobado previamente la cuenta.
   Future<Response> _handleLogin(Request request) async {
     final body = await _readJsonBody(request);
     final emailOrId = (body['email'] as String? ?? '').trim();
@@ -264,11 +273,16 @@ class ApiRouter {
     });
   }
 
+  /// Genera un código numérico aleatorio de 6 dígitos usando [Random.secure].
   String _generateSixDigitCode() {
     final rng = Random.secure();
     return (100000 + rng.nextInt(900000)).toString();
   }
 
+  /// Registra una nueva cuenta de `alumno` o `trabajador_udi` y envía código de verificación.
+  ///
+  /// Bloquea el autorregistro de `jefe_udi` (administrado en BD) y `servicio_social`
+  /// (asignado por el Jefe). Permite reintentar registros pendientes no verificados.
   Future<Response> _handleRegister(Request request) async {
     final body = await _readJsonBody(request);
     final identifier = (body['identifier'] as String? ?? '').trim();
@@ -390,6 +404,10 @@ class ApiRouter {
     });
   }
 
+  /// Valida el código de verificación de 6 dígitos enviado al correo del usuario.
+  ///
+  /// Para alumnos emite el JWT de sesión inmediata; para trabajadores de la UDI
+  /// notifica al Jefe de la UDI para su aprobación final.
   Future<Response> _handleVerifyEmail(Request request) async {
     final body = await _readJsonBody(request);
     final email = (body['email'] as String? ?? '').trim().toLowerCase();
@@ -487,6 +505,7 @@ class ApiRouter {
     });
   }
 
+  /// Genera y reenvía un nuevo código de verificación para registros aún no verificados.
   Future<Response> _handleResendVerification(Request request) async {
     final body = await _readJsonBody(request);
     final email = (body['email'] as String? ?? '').trim().toLowerCase();
@@ -534,6 +553,8 @@ class ApiRouter {
     });
   }
 
+  /// Inicia la recuperación de contraseña enviando un código temporal de 6 dígitos
+  /// y respondiendo de forma uniforme para no revelar si el correo existe.
   Future<Response> _handleForgotPassword(Request request) async {
     final body = await _readJsonBody(request);
     final email = (body['email'] as String? ?? '').trim().toLowerCase();
@@ -567,6 +588,7 @@ class ApiRouter {
     });
   }
 
+  /// Verifica el código de recuperación vigente y actualiza la contraseña del usuario.
   Future<Response> _handleResetPassword(Request request) async {
     final body = await _readJsonBody(request);
     final email = (body['email'] as String? ?? '').trim().toLowerCase();
@@ -621,6 +643,7 @@ class ApiRouter {
     });
   }
 
+  /// Devuelve el perfil seguro del usuario autenticado actualmente.
   Future<Response> _handleGetMe(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -633,6 +656,8 @@ class ApiRouter {
     });
   }
 
+  /// Actualiza nombre, teléfono, avatar o contraseña del usuario autenticado
+  /// (bloqueado para `jefe_udi`, cuya cuenta se administra en base de datos).
   Future<Response> _handleUpdateProfile(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -668,6 +693,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista los trabajadores de la UDI activos y aprobados junto con su carga de tickets.
   Future<Response> _handleListWorkers(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -678,6 +704,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista las solicitudes de `trabajador_udi` con correo verificado pendientes de aprobación (solo `jefe_udi`).
   Future<Response> _handleListPendingWorkers(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -693,6 +720,7 @@ class ApiRouter {
     });
   }
 
+  /// Aprueba la cuenta de un trabajador de la UDI verificado y le notifica por correo (solo `jefe_udi`).
   Future<Response> _handleApproveWorker(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -736,6 +764,7 @@ class ApiRouter {
     });
   }
 
+  /// Rechaza y elimina una solicitud pendiente de `trabajador_udi` (solo `jefe_udi`).
   Future<Response> _handleRejectWorker(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -764,6 +793,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista los alumnos de servicio social activos, con filtro de búsqueda opcional (`q`).
   Future<Response> _handleListSocialService(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -785,6 +815,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista los tickets visibles según el rol del solicitante y filtros opcionales.
   Future<Response> _handleListTickets(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -803,6 +834,7 @@ class ApiRouter {
     });
   }
 
+  /// Obtiene el detalle de un ticket específico por su identificador.
   Future<Response> _handleGetTicketById(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -817,6 +849,8 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{'ticket': ticket.toJson()});
   }
 
+  /// Crea un nuevo reporte de incidencia o solicitud de correo institucional
+  /// y envía los correos de acuse de recibo al alumno y al Jefe de la UDI.
   Future<Response> _handleCreateTicket(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -842,12 +876,12 @@ class ApiRouter {
     String? problemPhotoBase64;
 
     if (type == TicketTypes.perdidaCorreo) {
-      // En caso del correo, podrán solicitar el correo institucional solamente
+      // Para pérdida o solicitud de correo se estandarizan título y descripción con la boleta del alumno.
       title = 'Solicitud de Correo Institucional (@alumno.ipn.mx)';
       description =
           'Solicitud de recuperación/asignación de correo institucional para el alumno ${creator.fullName} (Boleta: ${creator.identifier}).';
     } else {
-      // Mal funcionamiento: descripción obligatoria y foto opcional del problema
+      // Para mal funcionamiento se exige descripción, se verifica duplicado activo por equipo/lab y la foto es opcional.
       description = (body['description'] as String? ?? '').trim();
       if (description.isEmpty) {
         return _jsonResponse(400, <String, Object?>{
@@ -910,6 +944,7 @@ class ApiRouter {
     });
   }
 
+  /// Sincroniza en lote los reportes generados sin conexión garantizando idempotencia por `clientTempId`.
   Future<Response> _handleBatchSyncOfflineTickets(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -977,6 +1012,7 @@ class ApiRouter {
     });
   }
 
+  /// Actualiza los detalles editables de un ticket (restringido al autor si el rol es `alumno`).
   Future<Response> _handleUpdateTicket(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1009,6 +1045,7 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{'ticket': updated?.toJson()});
   }
 
+  /// Elimina un ticket (permitido únicamente para el `jefe_udi` o el autor del reporte).
   Future<Response> _handleDeleteTicket(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1034,6 +1071,7 @@ class ApiRouter {
     });
   }
 
+  /// Asigna manualmente un ticket a un `trabajador_udi` específico (solo `jefe_udi`).
   Future<Response> _handleAssignWorker(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1070,6 +1108,7 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
   }
 
+  /// Asigna automáticamente un ticket abierto al `trabajador_udi` con menor carga activa (solo `jefe_udi`).
   Future<Response> _handleAutoAssignSingle(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1096,6 +1135,7 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
   }
 
+  /// Distribuye automáticamente todos los tickets abiertos sin asignar entre trabajadores de la UDI (solo `jefe_udi`).
   Future<Response> _handleAutoAssignAll(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1116,6 +1156,7 @@ class ApiRouter {
     });
   }
 
+  /// Asigna un ticket a un alumno de `servicio_social` (acción permitida para `trabajador_udi` o `jefe_udi`).
   Future<Response> _handleAssignSocialService(
     Request request,
     String id,
@@ -1157,6 +1198,7 @@ class ApiRouter {
     return _jsonResponse(200, <String, Object?>{'ticket': updated.toJson()});
   }
 
+  /// Cierra un ticket exigiendo evidencia fotográfica y envía notificaciones de cierre a 3 destinatarios.
   Future<Response> _handleCloseTicket(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1211,6 +1253,7 @@ class ApiRouter {
     });
   }
 
+  /// Tipos de eventos de correo que se transforman en notificaciones visibles dentro de la app.
   static const Set<String> _relevantPushEventTypes = <String>{
     'REPORT_CREATED',
     'REPORT_CLOSED',
@@ -1219,6 +1262,7 @@ class ApiRouter {
     'WORKER_APPROVED',
   };
 
+  /// Formatea un registro de correo en título y cuerpo legibles para notificaciones de la app.
   ({String title, String body}) _formatPushNotification(EmailLogRecord log) {
     final cleanSubject = log.subject.replaceFirst('[UDI ESCOM] ', '').trim();
     switch (log.eventType) {
@@ -1255,6 +1299,7 @@ class ApiRouter {
     }
   }
 
+  /// Lista hasta 30 notificaciones recientes derivadas de correos dirigidos al usuario autenticado.
   Future<Response> _handleListUserNotifications(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1284,6 +1329,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista la bitácora reciente de correos enviados por el sistema para auditoría.
   Future<Response> _handleListEmailLogs(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1294,6 +1340,7 @@ class ApiRouter {
     });
   }
 
+  /// Permite al usuario autenticado eliminar su propia cuenta (bloqueado para `jefe_udi`).
   Future<Response> _handleDeleteOwnProfile(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1311,6 +1358,7 @@ class ApiRouter {
     });
   }
 
+  /// Verifica si ya existe un ticket abierto para el mismo laboratorio y código de equipo.
   Future<Response> _handleCheckDuplicateTicket(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1335,6 +1383,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista cuentas de `alumno` y `servicio_social` para gestión de roles por el Jefe de la UDI.
   Future<Response> _handleListStudentsAndSocialService(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1347,6 +1396,7 @@ class ApiRouter {
     });
   }
 
+  /// Cambia el rol de un usuario entre `alumno` y `servicio_social` (solo `jefe_udi`).
   Future<Response> _handleChangeUserRole(Request request, String id) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1394,6 +1444,7 @@ class ApiRouter {
     });
   }
 
+  /// Registra una solicitud de apoyo en un ticket activo y cambia su estado a `en_proceso`.
   Future<Response> _handleRequestHelpOnTicket(
     Request request,
     String id,
@@ -1430,6 +1481,7 @@ class ApiRouter {
     });
   }
 
+  /// Determina si el usuario autenticado es el `jefe_udi` o el único `trabajador_udi` designado para registrar horas.
   Future<bool> _isAuthorizedHoursRegistrar(JwtClaims claims) async {
     if (claims.role == UserRoles.jefeUdi) return true;
     if (claims.role != UserRoles.trabajadorUdi) return false;
@@ -1437,6 +1489,7 @@ class ApiRouter {
     return alert.designatedHoursWorkerId == claims.userId;
   }
 
+  /// Consulta quién es el trabajador designado para registrar horas de servicio social y si el usuario actual tiene permiso.
   Future<Response> _handleGetHoursRegistrar(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1449,6 +1502,7 @@ class ApiRouter {
     });
   }
 
+  /// Designa o cambia al `trabajador_udi` autorizado para registrar horas de servicio social (solo `jefe_udi`).
   Future<Response> _handleSetHoursRegistrar(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1481,6 +1535,7 @@ class ApiRouter {
     });
   }
 
+  /// Lista los registros de horas de servicio social: cada alumno ve solo los suyos; el Jefe y el registrador designado ven el resumen global.
   Future<Response> _handleListSocialServiceHours(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1553,6 +1608,7 @@ class ApiRouter {
     });
   }
 
+  /// Registra un nuevo turno de horas de servicio social y notifica por correo si el alumno alcanza las 480 horas.
   Future<Response> _handleRecordSocialServiceHours(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1630,6 +1686,7 @@ class ApiRouter {
     });
   }
 
+  /// Actualiza un registro de horas de servicio social y verifica si se cruza el umbral de 480 horas tras la edición.
   Future<Response> _handleUpdateSocialServiceHours(
     Request request,
     String id,
@@ -1665,7 +1722,7 @@ class ApiRouter {
       });
     }
 
-    // Find student ID before update to check 480h threshold crossing
+    // Obtiene el alumno del registro antes de actualizar para verificar si cruza las 480 horas.
     final existingAll = await repository.listSocialServiceHours();
     SocialServiceHourRecord? target;
     for (final item in existingAll) {
@@ -1721,6 +1778,7 @@ class ApiRouter {
     });
   }
 
+  /// Elimina un registro de horas de servicio social y devuelve el total recalculado del alumno.
   Future<Response> _handleDeleteSocialServiceHours(
     Request request,
     String id,
@@ -1749,6 +1807,7 @@ class ApiRouter {
     });
   }
 
+  /// Devuelve la fecha local actual formateada como `YYYY-MM-DD`.
   static String _todayDateString() {
     final now = DateTime.now();
     return '${now.year.toString().padLeft(4, '0')}-'
@@ -1756,6 +1815,7 @@ class ApiRouter {
         '${now.day.toString().padLeft(2, '0')}';
   }
 
+  /// Consulta el catálogo de laboratorios, bloques horarios ESCOM y su ocupación para la fecha indicada.
   Future<Response> _handleGetLaboratoryOccupancy(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1772,6 +1832,7 @@ class ApiRouter {
     });
   }
 
+  /// Actualiza el estado dicotómico (ocupado o libre) de un laboratorio en una fecha y bloque horario (solo personal UDI).
   Future<Response> _handleSetLaboratoryOccupancy(Request request) async {
     final claims = _authenticate(request);
     if (claims == null) return _unauthorizedResponse();
@@ -1803,6 +1864,7 @@ class ApiRouter {
     });
   }
 
+  /// Extrae y valida el token Bearer JWT del encabezado `Authorization` de la petición.
   JwtClaims? _authenticate(Request request) {
     final authHeader = request.headers['authorization'] ??
         request.headers['Authorization'] ??
@@ -1814,23 +1876,27 @@ class ApiRouter {
     return jwtService.verifyToken(token);
   }
 
+  /// Lee y decodifica el cuerpo JSON de la petición, devolviendo un mapa vacío si no hay contenido.
   Future<Map<String, dynamic>> _readJsonBody(Request request) async {
     final raw = await request.readAsString();
     if (raw.trim().isEmpty) return <String, dynamic>{};
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
+  /// Construye una respuesta HTTP 401 para sesiones inválidas o expiradas.
   Response _unauthorizedResponse() => _jsonResponse(401, <String, Object?>{
         'error': 'No autorizado',
         'message': 'Tu sesión ha expirado o el token JWT no es válido.',
       });
 
+  /// Construye una respuesta HTTP 403 con el motivo de restricción de acceso.
   Response _forbiddenResponse(String message) =>
       _jsonResponse(403, <String, Object?>{
         'error': 'Acceso denegado',
         'message': message,
       });
 
+  /// Construye una respuesta HTTP con cuerpo codificado en JSON UTF-8.
   Response _jsonResponse(int statusCode, Map<String, Object?> body) {
     return Response(
       statusCode,

@@ -5,12 +5,12 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../view_models/auth_view_model.dart';
 
-/// Registration & email-verification flow styled with Pocket UDI Figma visual language:
-/// 1. Form submission (`Alumno ESCOM` or `Trabajador UDI`; `Jefe de la UDI` has no registration)
-/// 2. 6-digit email verification code validation
-/// 3. Immediate access for `Alumno ESCOM`, or pending Jefe UDI approval state for `Trabajador UDI`.
+/// Flujo de registro y verificación de correo diseñado con el lenguaje visual de Pocket UDI en Figma:
+/// 1. Envío del formulario (`Alumno ESCOM` o `Trabajador UDI`; `Jefe de la UDI` no tiene registro público).
+/// 2. Validación del código de verificación de 6 dígitos enviado por correo.
+/// 3. Acceso inmediato para `Alumno ESCOM`, o estado pendiente de aprobación del Jefe UDI para `Trabajador UDI`.
 class RegisterView extends StatefulWidget {
-  /// Creates a [RegisterView].
+  /// Crea una vista [RegisterView], opcionalmente iniciando directo en la verificación de [initialVerificationEmail].
   const RegisterView({
     super.key,
     required this.authViewModel,
@@ -24,6 +24,7 @@ class RegisterView extends StatefulWidget {
   State<RegisterView> createState() => _RegisterViewState();
 }
 
+/// Etapas del flujo de alta y verificación de cuenta.
 enum _RegisterStep {
   form,
   verifyCode,
@@ -31,6 +32,7 @@ enum _RegisterStep {
 }
 
 class _RegisterViewState extends State<RegisterView> {
+  // Roles disponibles para registro público (el Jefe UDI se gestiona internamente).
   static const List<UserRole> _registrableRoles = <UserRole>[
     UserRole.alumno,
     UserRole.trabajadorUdi,
@@ -54,6 +56,7 @@ class _RegisterViewState extends State<RegisterView> {
   @override
   void initState() {
     super.initState();
+    // Si se recibió un correo pendiente desde LoginView, abre directamente el paso de verificación.
     final initialEmail = widget.initialVerificationEmail?.trim() ?? '';
     if (initialEmail.isNotEmpty) {
       _verificationEmail = initialEmail;
@@ -76,6 +79,7 @@ class _RegisterViewState extends State<RegisterView> {
     super.dispose();
   }
 
+  /// Valida y envía los datos del registro para disparar el código de verificación por correo.
   Future<void> _submitRegisterForm() async {
     if (!_formKey.currentState!.validate()) return;
     final result = await widget.authViewModel.requestRegistration(
@@ -96,6 +100,7 @@ class _RegisterViewState extends State<RegisterView> {
     }
   }
 
+  /// Valida el código de 6 dígitos; da acceso inmediato al alumno o pasa a espera de aprobación si es trabajador.
   Future<void> _submitVerificationCode() async {
     final code = _codeController.text.trim();
     if (code.length < 6) {
@@ -185,6 +190,7 @@ class _RegisterViewState extends State<RegisterView> {
     );
   }
 
+  /// Construye el paso 1: formulario de captura de datos según el rol elegido.
   Widget _buildFormStep() {
     final isWorker = _selectedRole == UserRole.trabajadorUdi;
     return Form(
@@ -352,6 +358,7 @@ class _RegisterViewState extends State<RegisterView> {
     );
   }
 
+  /// Construye el paso 2: captura del código de 6 dígitos enviado por correo electrónico.
   Widget _buildVerifyCodeStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -444,6 +451,7 @@ class _RegisterViewState extends State<RegisterView> {
     );
   }
 
+  /// Construye el paso 3: confirmación de correo verificado en espera de aprobación del Jefe UDI.
   Widget _buildPendingApprovalStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

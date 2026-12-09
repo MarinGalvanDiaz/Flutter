@@ -12,12 +12,12 @@ import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Pocket UDI Social Service (`servicio_social`) views matching:
-/// - Figma Frame `15 · Inicio · Servicio social` when [isHomeOverview] is `true`
-/// - Assigned Tickets list when [isHomeOverview] is `false`
-/// - Figma Frame `17 · Solicitar apoyo` in the support request bottom sheet
+/// Vistas del módulo de servicio social (`servicio_social`) en Pocket UDI:
+/// - Resumen de inicio cuando [isHomeOverview] es `true` (Frame `15 · Inicio · Servicio social`)
+/// - Lista completa de tickets asignados cuando [isHomeOverview] es `false`
+/// - Hoja modal para solicitar colaboración al personal UDI (Frame `17 · Solicitar apoyo`)
 class SocialServiceView extends StatelessWidget {
-  /// Creates a [SocialServiceView].
+  /// Crea una instancia de [SocialServiceView].
   const SocialServiceView({
     super.key,
     required this.currentUser,
@@ -37,11 +37,13 @@ class SocialServiceView extends StatelessWidget {
   final VoidCallback? onBackToHome;
   final ValueChanged<String>? onOpenModule;
 
+  // Extrae el primer nombre del alumno para mostrar un saludo breve en el encabezado.
   String _shortGreetingName() {
     final parts = currentUser.fullName.trim().split(RegExp(r'\s+'));
     return parts.isNotEmpty ? parts.first : currentUser.fullName;
   }
 
+  // Abre el modal de cierre de ticket, el cual exige adjuntar evidencia fotográfica de la solución.
   Future<void> _openCloseModal(BuildContext context, TicketModel ticket) async {
     await showModalBottomSheet<bool>(
       context: context,
@@ -56,7 +58,7 @@ class SocialServiceView extends StatelessWidget {
     );
   }
 
-  /// Figma Frame `17 · Solicitar apoyo` sheet.
+  /// Muestra la hoja inferior `17 · Solicitar apoyo` para pedir colaboración a un trabajador de la UDI sin perder la asignación del ticket.
   Future<void> _showRequestHelpSheet(
     BuildContext context,
     TicketModel ticket,
@@ -214,6 +216,7 @@ class SocialServiceView extends StatelessWidget {
     );
   }
 
+  // Redirige a la pantalla de detalle completo del ticket seleccionado.
   void _openTicketDetail(BuildContext context, TicketModel ticket) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -229,6 +232,7 @@ class SocialServiceView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Si no está en la vista general de inicio, renderiza la pestaña filtrable de tickets asignados.
     if (!isHomeOverview) {
       return _buildSocialTicketsTab(context);
     }
@@ -239,6 +243,7 @@ class SocialServiceView extends StatelessWidget {
         allAssigned.where((t) => !t.status.isClosed).toList();
     final closedAssigned = allAssigned.where((t) => t.status.isClosed).length;
     final totalHours = ticketsViewModel.totalSocialServiceHours;
+    // Omite los decimales cuando las horas acumuladas forman un número entero exacto.
     final hoursDisplay = (totalHours - totalHours.roundToDouble()).abs() < 0.01
         ? '${totalHours.round()} h'
         : '${totalHours.toStringAsFixed(1)} h';
@@ -256,7 +261,7 @@ class SocialServiceView extends StatelessWidget {
 
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
 
-          // Hero Card matching Figma 15 · Inicio · Servicio social
+          // Tarjeta principal de bienvenida correspondiente al Frame 15 · Inicio · Servicio social.
           const PocketHeroBannerCard(
             headline: 'Tu apoyo\nhace equipo.',
             subtitle: 'Consulta tus tareas\ny horas de servicio.',
@@ -346,7 +351,7 @@ class SocialServiceView extends StatelessWidget {
             }),
             const SizedBox(height: 8),
 
-            // "¿Necesitas apoyo con el ticket?" card matching Figma Frame 15
+            // Tarjeta de acceso rápido para solicitar colaboración en el primer ticket activo.
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -393,6 +398,7 @@ class SocialServiceView extends StatelessWidget {
     );
   }
 
+  /// Construye la pestaña secundaria "Mis tickets" con buscador y listado de asignaciones.
   Widget _buildSocialTicketsTab(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tickets = ticketsViewModel.filteredTickets;

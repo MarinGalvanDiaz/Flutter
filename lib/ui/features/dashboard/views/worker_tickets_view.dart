@@ -13,12 +13,12 @@ import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Pocket UDI Worker (`trabajador_udi`) views matching:
-/// - Figma Frame `12 · Inicio · Trabajador UDI` when [isHomeOverview] is `true`
-/// - Assigned Tickets list when [isHomeOverview] is `false`
-/// - Figma Frame `19 · Asignar · Trabajador` when delegating to Social Service
+/// Vistas operativas para el trabajador de la UDI (`trabajador_udi`) en Pocket UDI:
+/// - Tablero de inicio con métricas, accesos rápidos y pendientes cuando [isHomeOverview] es `true` (Frame `12 · Inicio · Trabajador UDI`)
+/// - Lista completa de tickets asignados cuando [isHomeOverview] es `false`
+/// - Hoja modal para delegar tickets a servicio social (Frame `19 · Asignar · Trabajador`)
 class WorkerTicketsView extends StatelessWidget {
-  /// Creates a [WorkerTicketsView].
+  /// Crea una instancia de [WorkerTicketsView].
   const WorkerTicketsView({
     super.key,
     required this.currentUser,
@@ -38,6 +38,7 @@ class WorkerTicketsView extends StatelessWidget {
   final VoidCallback? onBackToHome;
   final ValueChanged<String>? onOpenModule;
 
+  // Elimina prefijos de grado académico comunes para mostrar solo el primer nombre en el saludo.
   String _shortGreetingName() {
     final cleaned = currentUser.fullName
         .replaceAll(RegExp(r'^(Ing\.|Lic\.|M\. en C\.|Dr\.|Dra\.)\s*'), '')
@@ -46,6 +47,7 @@ class WorkerTicketsView extends StatelessWidget {
     return parts.isNotEmpty ? parts.first : currentUser.fullName;
   }
 
+  // Cuenta cuántos laboratorios del catálogo se encuentran libres en el primer bloque horario del día.
   int _countFreeLabsCurrentSlot() {
     final firstSlot = EscomCatalog.escomHourSlots.first;
     int free = 0;
@@ -57,7 +59,7 @@ class WorkerTicketsView extends StatelessWidget {
     return free;
   }
 
-  /// Figma Frame `19 · Asignar · Trabajador` delegation bottom sheet.
+  /// Muestra la hoja inferior `19 · Asignar · Trabajador` para delegar un ticket a un alumno de servicio social con búsqueda local.
   Future<void> _showAssignSocialServiceSheet(
     BuildContext context,
     TicketModel ticket,
@@ -266,6 +268,7 @@ class WorkerTicketsView extends StatelessWidget {
     );
   }
 
+  // Abre el modal para cerrar el ticket adjuntando fotografía obligatoria de la solución.
   Future<void> _openCloseModal(BuildContext context, TicketModel ticket) async {
     await showModalBottomSheet<bool>(
       context: context,
@@ -280,6 +283,7 @@ class WorkerTicketsView extends StatelessWidget {
     );
   }
 
+  // Navega a la pantalla de detalle completo del ticket seleccionado.
   void _openTicketDetail(BuildContext context, TicketModel ticket) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -300,6 +304,7 @@ class WorkerTicketsView extends StatelessWidget {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Verifica si la jefatura designó a este trabajador para registrar horas de servicio social.
     final canRegisterHours =
         ticketsViewModel.canUserManageSocialServiceHours(currentUser);
     final allAssigned = ticketsViewModel.allTickets;
@@ -321,7 +326,7 @@ class WorkerTicketsView extends StatelessWidget {
 
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
 
-          // Hero Card matching Figma 12 · Inicio · Trabajador UDI
+          // Tarjeta principal de bienvenida correspondiente al Frame 12 · Inicio · Trabajador UDI.
           const PocketHeroBannerCard(
             headline: 'Soluciones\nque suman.',
             subtitle: 'Organiza tu día\ny apoya al equipo.',
@@ -378,7 +383,7 @@ class WorkerTicketsView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // 2x2 Quick Access Grid matching Figma 12 · Inicio · Trabajador UDI
+          // Cuadrícula 2x2 de accesos rápidos (Frame 12); el primer acceso cambia a Speedtest si no tiene permiso de horas.
           Row(
             children: <Widget>[
               Expanded(
@@ -490,6 +495,7 @@ class WorkerTicketsView extends StatelessWidget {
     );
   }
 
+  /// Construye la pestaña "Mis tickets" del trabajador con filtro por folio, laboratorio o equipo.
   Widget _buildWorkerTicketsTab(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tickets = ticketsViewModel.filteredTickets;

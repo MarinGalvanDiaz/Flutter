@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
-/// Decoded and verified payload of an authentication JWT.
+/// Carga útil decodificada y verificada de un token JWT de autenticación.
 class JwtClaims {
-  /// Creates a verified [JwtClaims] instance.
+  /// Crea una instancia verificada de [JwtClaims].
   const JwtClaims({
     required this.userId,
     required this.email,
@@ -14,37 +14,37 @@ class JwtClaims {
     required this.expiresAt,
   });
 
-  /// The unique user identifier (`sub`).
+  /// Identificador único del usuario (`sub`).
   final String userId;
 
-  /// The user's institutional email.
+  /// Correo electrónico institucional del usuario.
   final String email;
 
-  /// The user's role (`jefe_udi`, `trabajador_udi`, `servicio_social`, `alumno`).
+  /// Rol del usuario (`jefe_udi`, `trabajador_udi`, `servicio_social`, `alumno`).
   final String role;
 
-  /// The user's full display name.
+  /// Nombre completo del usuario para mostrar en interfaz y notificaciones.
   final String fullName;
 
-  /// The user's boleta or employee number.
+  /// Boleta o número de empleado del usuario.
   final String identifier;
 
-  /// Token issue timestamp (UTC).
+  /// Marca de tiempo de emisión del token (UTC).
   final DateTime issuedAt;
 
-  /// Token expiration timestamp (UTC).
+  /// Marca de tiempo de expiración del token (UTC).
   final DateTime expiresAt;
 
-  /// Whether the token is expired relative to [now].
+  /// Indica si el token ha expirado respecto a [now] (por defecto, la hora actual).
   bool isExpired({DateTime? now}) {
     final reference = (now ?? DateTime.now()).toUtc();
     return reference.isAfter(expiresAt);
   }
 }
 
-/// Signs and verifies stateless JSON Web Tokens (JWT) using HMAC-SHA256.
+/// Firma y verifica tokens JWT sin estado (stateless) mediante HMAC-SHA256.
 class JwtService {
-  /// Creates a [JwtService] with the secret key from [EnvConfig].
+  /// Crea un [JwtService] usando la clave secreta configurada en [EnvConfig].
   JwtService({
     required String secret,
     this.expirationHours = 24,
@@ -52,10 +52,10 @@ class JwtService {
 
   final List<int> _secretBytes;
 
-  /// Default validity duration in hours for issued tokens.
+  /// Duración predeterminada de vigencia en horas para los tokens emitidos.
   final int expirationHours;
 
-  /// Issues a signed JWT for the authenticated user.
+  /// Emite un JWT firmado con HS256 para el usuario autenticado.
   String generateToken({
     required String userId,
     required String email,
@@ -92,7 +92,8 @@ class JwtService {
     return '$signingInput.$signature';
   }
 
-  /// Verifies [token] and returns its [JwtClaims], or `null` if invalid/expired.
+  /// Verifica la firma y vigencia de [token] y devuelve sus [JwtClaims],
+  /// o `null` si está malformado, alterado o expirado.
   JwtClaims? verifyToken(String token, {DateTime? now}) {
     final parts = token.split('.');
     if (parts.length != 3) {
@@ -102,6 +103,7 @@ class JwtService {
     final signingInput = '${parts[0]}.${parts[1]}';
     final expectedSignature = _sign(signingInput);
 
+    // Compara la firma en tiempo constante para mitigar ataques de temporización.
     if (!_constantTimeEquals(parts[2], expectedSignature)) {
       return null;
     }
@@ -148,16 +150,19 @@ class JwtService {
     }
   }
 
+  /// Calcula la firma HMAC-SHA256 codificada en Base64URL sin relleno.
   String _sign(String signingInput) {
     final hmac = Hmac(sha256, _secretBytes);
     final digest = hmac.convert(utf8.encode(signingInput));
     return _base64UrlEncodeNoPad(digest.bytes);
   }
 
+  /// Codifica bytes en Base64URL omitiendo el carácter `=` requerido por el estándar JWT.
   static String _base64UrlEncodeNoPad(List<int> bytes) {
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
+  /// Restaura el relleno `=` antes de decodificar una cadena Base64URL.
   static List<int> _base64UrlDecodePadded(String input) {
     var normalized = input;
     while (normalized.length % 4 != 0) {
@@ -166,6 +171,7 @@ class JwtService {
     return base64Url.decode(normalized);
   }
 
+  /// Compara dos cadenas carácter por carácter en tiempo constante.
   static bool _constantTimeEquals(String a, String b) {
     if (a.length != b.length) return false;
     var diff = 0;

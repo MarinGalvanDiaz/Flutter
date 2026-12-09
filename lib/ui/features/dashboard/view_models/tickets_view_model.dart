@@ -9,12 +9,12 @@ import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/udi_operations_models.dart';
 import '../../../../domain/models/user_model.dart';
 
-/// MVVM ViewModel managing tickets CRUD, real-time search & filtering (RF2),
-/// Jefe UDI auto-assign & global internet outage switch, Trabajador UDI
-/// social service assignment, closure with mandatory photo, and SQLite
-/// offline persistence + automatic background sync.
+/// ViewModel MVVM que gestiona el CRUD de tickets, búsqueda y filtrado en tiempo real (RF2),
+/// auto-asignación e interruptor global de falla de internet del Jefe UDI, asignación de
+/// servicio social por Trabajador UDI, cierre con foto obligatoria y persistencia sin conexión
+/// en SQLite con sincronización automática en segundo plano.
 class TicketsViewModel extends ChangeNotifier {
-  /// Creates a [TicketsViewModel].
+  /// Crea una instancia de [TicketsViewModel] y suscribe la escucha de conectividad.
   TicketsViewModel({
     required this.ticketRepository,
     required this.connectivityService,
@@ -51,11 +51,11 @@ class TicketsViewModel extends ChangeNotifier {
   String? _lastFeedbackMessage;
   String? _errorMessage;
 
-  /// All tickets loaded for the active user before client-side search/filter.
+  /// Todos los tickets cargados para el usuario activo antes de aplicar búsqueda o filtros en cliente.
   List<TicketModel> get allTickets => _allTickets;
 
-  /// Filtered and sorted tickets matching [_searchQuery], [_selectedStatusFilter],
-  /// and [_selectedTypeFilter] in real time (RF2).
+  /// Tickets filtrados y ordenados en tiempo real según [_searchQuery],
+  /// [_selectedStatusFilter] y [_selectedTypeFilter] (RF2).
   List<TicketModel> get filteredTickets {
     final q = _searchQuery.trim().toLowerCase();
     return _allTickets.where((ticket) {
@@ -90,19 +90,19 @@ class TicketsViewModel extends ChangeNotifier {
     }).toList();
   }
 
-  /// Reports currently stored in local SQLite waiting for internet connection.
+  /// Reportes almacenados actualmente en SQLite local en espera de conexión a internet.
   List<PendingReportModel> get pendingOfflineReports => _pendingOfflineReports;
 
-  /// Active UDI workers sorted by lowest active ticket count.
+  /// Trabajadores activos de la UDI ordenados de menor a mayor carga de tickets activos.
   List<UserModel> get workers => _workers;
 
-  /// Verified `trabajador_udi` accounts awaiting approval by Jefe de la UDI.
+  /// Cuentas verificadas de `trabajador_udi` en espera de aprobación del Jefe de la UDI.
   List<UserModel> get pendingWorkerApprovals => _pendingWorkerApprovals;
 
-  /// Active Social Service students sorted by lowest active ticket count.
+  /// Estudiantes activos de Servicio Social ordenados de menor a mayor carga de tickets activos.
   List<UserModel> get socialServiceStudents => _socialServiceStudents;
 
-  /// All registered `alumno` and `servicio_social` users filtered by [_studentNameSearchQuery].
+  /// Todos los usuarios registrados con rol `alumno` o `servicio_social` filtrados por [_studentNameSearchQuery].
   List<UserModel> get allStudentAndSocialServiceUsers {
     final q = _studentNameSearchQuery.trim().toLowerCase();
     if (q.isEmpty) return _allStudentAndSocialServiceUsers;
@@ -113,7 +113,7 @@ class TicketsViewModel extends ChangeNotifier {
     }).toList();
   }
 
-  /// Active Social Service students filtered by [_studentNameSearchQuery].
+  /// Estudiantes activos de Servicio Social filtrados por [_studentNameSearchQuery].
   List<UserModel> get filteredSocialServiceStudents {
     final q = _studentNameSearchQuery.trim().toLowerCase();
     if (q.isEmpty) return _socialServiceStudents;
@@ -124,10 +124,10 @@ class TicketsViewModel extends ChangeNotifier {
     }).toList();
   }
 
-  /// Current search query used by Jefe UDI to filter students / social service by name.
+  /// Consulta de búsqueda usada por el Jefe UDI para filtrar alumnos o servicio social por nombre.
   String get studentNameSearchQuery => _studentNameSearchQuery;
 
-  /// Summary table rows for all Social Service students (filtered by [_studentNameSearchQuery]).
+  /// Filas de resumen de horas para todos los estudiantes de Servicio Social (filtradas por [_studentNameSearchQuery]).
   List<SocialServiceStudentSummaryModel> get socialServiceSummary {
     final q = _studentNameSearchQuery.trim().toLowerCase();
     if (q.isEmpty) return _socialServiceSummary;
@@ -138,19 +138,19 @@ class TicketsViewModel extends ChangeNotifier {
     }).toList();
   }
 
-  /// Registered social service hours for the active student or all students.
+  /// Registros de horas de servicio social del estudiante activo o de todos los estudiantes.
   List<SocialServiceHourModel> get socialServiceHours => _socialServiceHours;
 
-  /// Returns hours records belonging to [studentId].
+  /// Devuelve los registros de horas pertenecientes al estudiante con [studentId].
   List<SocialServiceHourModel> hoursForStudent(String studentId) =>
       _socialServiceHours.where((h) => h.studentId == studentId).toList();
 
-  /// Total accumulated hours in [_socialServiceHours].
+  /// Total de horas acumuladas presentes en [_socialServiceHours].
   double get totalSocialServiceHours =>
       _socialServiceHours.fold<double>(0.0, (sum, item) => sum + item.hours);
 
-  /// Whether [user] is authorized to view all social service hours and register/edit/delete them.
-  /// Only `jefe_udi` and the single `trabajador_udi` designated by the Jefe are allowed.
+  /// Indica si [user] tiene autorización para consultar y registrar/editar/eliminar horas de servicio social.
+  /// Solo se permite al `jefe_udi` y al único `trabajador_udi` designado por la Jefatura.
   bool canUserManageSocialServiceHours(UserModel user) {
     if (user.role == UserRole.jefeUdi) return true;
     if (user.role == UserRole.trabajadorUdi) {
@@ -159,14 +159,14 @@ class TicketsViewModel extends ChangeNotifier {
     return false;
   }
 
-  /// Currently selected date (`YYYY-MM-DD`) for the laboratory occupancy table.
+  /// Fecha seleccionada actualmente (`YYYY-MM-DD`) para la tabla de ocupación de laboratorios.
   String get selectedOccupancyDate => _selectedOccupancyDate;
 
-  /// Dichotomous occupancy slots (12 labs x 9 ESCOM hours) for [_selectedOccupancyDate].
+  /// Bloques de ocupación dicotómica (12 laboratorios x 9 horas ESCOM) para [_selectedOccupancyDate].
   List<LaboratorySlotOccupancyModel> get labOccupancySlots =>
       _labOccupancySlots;
 
-  /// Lookup helper for dichotomous occupancy of [labCode] and [hourSlot] on [_selectedOccupancyDate].
+  /// Auxiliar de consulta para saber si [labCode] está ocupado en [hourSlot] durante [_selectedOccupancyDate].
   bool isLabSlotOccupied(String labCode, String hourSlot) {
     for (final s in _labOccupancySlots) {
       if (s.labCode == labCode && s.hourSlot == hourSlot) {
@@ -176,42 +176,42 @@ class TicketsViewModel extends ChangeNotifier {
     return false;
   }
 
-  /// Global Internet Outage Alert state controlled by `jefe_udi`.
+  /// Estado de la alerta global de falla en internet controlada por `jefe_udi`.
   SystemAlertModel get systemAlert => _systemAlert;
 
-  /// Current search query string.
+  /// Cadena actual de búsqueda por palabra clave.
   String get searchQuery => _searchQuery;
 
-  /// Selected status filter, or `null` for all statuses.
+  /// Filtro de estado seleccionado, o `null` para mostrar todos los estados.
   TicketStatus? get selectedStatusFilter => _selectedStatusFilter;
 
-  /// Selected report type filter, or `null` for all types.
+  /// Filtro de tipo de reporte seleccionado, o `null` para mostrar todos los tipos.
   TicketType? get selectedTypeFilter => _selectedTypeFilter;
 
-  /// Whether data is currently loading.
+  /// Indica si hay una carga de datos en progreso.
   bool get isLoading => _isLoading;
 
-  /// Whether offline reports are currently being uploaded to PostgreSQL.
+  /// Indica si se están subiendo reportes locales de SQLite hacia PostgreSQL.
   bool get isSyncingOffline => _isSyncingOffline;
 
-  /// Whether the device currently has internet access.
+  /// Indica si el dispositivo cuenta actualmente con acceso a internet.
   bool get isOnline => connectivityService.isOnline;
 
-  /// Latest user-facing success/feedback message.
+  /// Último mensaje de éxito o retroalimentación dirigido al usuario.
   String? get lastFeedbackMessage => _lastFeedbackMessage;
 
-  /// Latest user-facing error message.
+  /// Último mensaje de error dirigido al usuario.
   String? get errorMessage => _errorMessage;
 
-  /// Mailtrap email logs dispatched during this session.
+  /// Registros de correos enviados mediante Mailtrap durante la sesión actual.
   List<MailtrapDispatchSummary> get mailtrapLogs =>
       ticketRepository.mailtrapLogs;
 
-  /// Count of open/unassigned tickets.
+  /// Conteo de tickets abiertos y aún sin asignar.
   int get openTicketsCount =>
       _allTickets.where((t) => t.status == TicketStatus.abierto).length;
 
-  /// Count of tickets currently assigned or in progress.
+  /// Conteo de tickets asignados a personal o actualmente en proceso.
   int get inProgressTicketsCount => _allTickets
       .where(
         (t) =>
@@ -221,7 +221,7 @@ class TicketsViewModel extends ChangeNotifier {
       )
       .length;
 
-  /// Count of closed tickets with finished-work photo evidence.
+  /// Conteo de tickets cerrados con evidencia fotográfica de trabajo terminado.
   int get closedTicketsCount =>
       _allTickets.where((t) => t.status == TicketStatus.cerrado).length;
 
@@ -229,14 +229,15 @@ class TicketsViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sincroniza automáticamente la cola pendiente de SQLite cuando regresa la conexión.
   Future<void> _handleAutomaticOfflineSync() async {
     final user = _activeUser;
     if (user == null) return;
     await syncOfflineReportsNow(user);
   }
 
-  /// Loads tickets, global internet outage status, offline SQLite queue, and
-  /// personnel lists for [user].
+  /// Carga tickets, estado de falla global de internet, cola offline de SQLite
+  /// y listas operativas de personal y horarios para [user].
   Future<void> loadDashboardForUser(UserModel user) async {
     _activeUser = user;
     _isLoading = true;
@@ -244,6 +245,7 @@ class TicketsViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Si hay red, intenta sincronizar los reportes locales antes de consultar el tablero.
       if (connectivityService.isOnline) {
         await ticketRepository.syncPendingOfflineReports(user);
       }
@@ -289,25 +291,25 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Updates the real-time keyword search filter (RF2).
+  /// Actualiza el filtro de búsqueda por palabra clave en tiempo real (RF2).
   void setSearchQuery(String query) {
     _searchQuery = query;
     notifyListeners();
   }
 
-  /// Updates the status filter (RF2).
+  /// Actualiza el filtro por estado del ticket (RF2).
   void setStatusFilter(TicketStatus? status) {
     _selectedStatusFilter = status;
     notifyListeners();
   }
 
-  /// Updates the category/type filter (RF2).
+  /// Actualiza el filtro por categoría o tipo de reporte (RF2).
   void setTypeFilter(TicketType? type) {
     _selectedTypeFilter = type;
     notifyListeners();
   }
 
-  /// Clears all active search and category filters.
+  /// Limpia todos los filtros de búsqueda, estado y categoría activos.
   void clearFilters() {
     _searchQuery = '';
     _selectedStatusFilter = null;
@@ -315,8 +317,8 @@ class TicketsViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggles simulated offline mode so the user can demonstrate SQLite offline
-  /// report storage and automatic upload when internet returns.
+  /// Alterna el modo sin conexión simulado para demostrar el resguardo local en SQLite
+  /// y la carga automática al restablecerse el internet.
   Future<void> toggleSimulatedOfflineMode(bool offline) async {
     await connectivityService.setSimulatedOfflineMode(offline);
     if (!offline && _activeUser != null) {
@@ -326,7 +328,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Manually triggers synchronization of SQLite offline reports to PostgreSQL.
+  /// Dispara manualmente la sincronización de reportes pendientes en SQLite hacia PostgreSQL.
   Future<int> syncOfflineReportsNow(UserModel user) async {
     if (!connectivityService.isOnline) {
       _errorMessage =
@@ -354,10 +356,10 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Creates a new report (`malFuncionamiento` or `perdidaCorreo`).
+  /// Crea un nuevo reporte (`malFuncionamiento` o `perdidaCorreo`).
   ///
-  /// Automatically stores in SQLite if offline, or uploads to PostgreSQL and
-  /// notifies Student + Jefe de la UDI via Mailtrap if online.
+  /// Lo guarda automáticamente en SQLite si no hay red, o lo sube a PostgreSQL y
+  /// notifica por Mailtrap al Alumno y al Jefe de la UDI si hay conexión.
   Future<bool> createReport({
     required UserModel creator,
     required TicketType type,
@@ -404,7 +406,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Updates an existing ticket's details (RF2 CRUD Update).
+  /// Actualiza los detalles de un ticket existente (CRUD Update en RF2).
   Future<bool> updateTicketDetails({
     required String ticketId,
     required String title,
@@ -441,7 +443,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Deletes a ticket after confirmation (RF2 CRUD Delete).
+  /// Elimina un ticket tras la confirmación del usuario (CRUD Delete en RF2).
   Future<bool> deleteTicket(String ticketId) async {
     final user = _activeUser;
     if (user == null) return false;
@@ -466,7 +468,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI button: Toggles the Global Internet Outage Alert for all students.
+  /// Acción del Jefe de la UDI: activa o desactiva la alerta global de falla en internet para todos los alumnos.
   Future<bool> toggleGlobalInternetOutage({
     required UserModel jefeUser,
     required bool active,
@@ -491,7 +493,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI manual worker assignment.
+  /// Asignación manual de un trabajador de la UDI por parte del Jefe de la UDI.
   Future<bool> assignToWorker({
     required String ticketId,
     required String workerId,
@@ -517,8 +519,8 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI button "Mandar a elemento": Auto-assigns a single ticket to
-  /// the UDI worker with the lowest active workload.
+  /// Acción del Jefe de la UDI "Mandar a elemento": auto-asigna un ticket al
+  /// trabajador de la UDI con menor carga de trabajo activa.
   Future<bool> autoAssignSingleTicket(String ticketId) async {
     final user = _activeUser;
     if (user == null) return false;
@@ -539,9 +541,9 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI button "Mandar todos los pendientes a los elementos":
-  /// Distributes all unassigned open tickets across UDI workers balanced by
-  /// lowest workload.
+  /// Acción del Jefe de la UDI "Mandar todos los pendientes a los elementos":
+  /// distribuye todos los tickets abiertos sin asignar entre trabajadores de la UDI
+  /// balanceando por la menor carga activa.
   Future<int> autoAssignAllPending() async {
     final user = _activeUser;
     if (user == null) return 0;
@@ -562,7 +564,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Trabajador de la UDI (or Jefe) assigns a ticket to a Social Service student.
+  /// Permite al Trabajador de la UDI (o al Jefe) delegar un ticket a un estudiante de Servicio Social.
   Future<bool> assignToSocialService({
     required String ticketId,
     required String socialServiceUserId,
@@ -589,13 +591,13 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Closes a ticket with a mandatory photo of the finished work (`resolutionPhotoBase64`).
+  /// Cierra un ticket adjuntando obligatoriamente la fotografía del trabajo terminado (`resolutionPhotoBase64`).
   ///
-  /// Available to `trabajador_udi`, `servicio_social`, and `jefe_udi`.
-  /// Sends Mailtrap closure confirmation emails to:
-  /// 1. The person who closed the report (`closer.email`)
-  /// 2. The Jefe de la UDI
-  /// 3. The Student who originally reported it (`ticket.createdByEmail`)
+  /// Disponible para `trabajador_udi`, `servicio_social` y `jefe_udi`.
+  /// Envía correos de confirmación vía Mailtrap a:
+  /// 1. Quien cerró el reporte (`closer.email`)
+  /// 2. El Jefe de la UDI
+  /// 3. El alumno que levantó el reporte originalmente (`ticket.createdByEmail`)
   Future<bool> closeTicketWithPhoto({
     required String ticketId,
     required UserModel closer,
@@ -636,8 +638,8 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Polls relevant email-backed notifications for [user] and shows local push
-  /// notifications on the device if the user is logged in.
+  /// Consulta notificaciones relevantes respaldadas por correo para [user] y muestra
+  /// notificaciones locales en el dispositivo si el usuario tiene sesión activa.
   Future<int> syncUserPushNotifications(UserModel user) async {
     try {
       return await ticketRepository.syncUserPushNotifications(user);
@@ -646,20 +648,20 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Clears feedback banners.
+  /// Limpia los banners de mensajes de retroalimentación y error.
   void clearFeedback() {
     _lastFeedbackMessage = null;
     _errorMessage = null;
     notifyListeners();
   }
 
-  /// Updates the real-time name/boleta filter for students and social service.
+  /// Actualiza el filtro en tiempo real por nombre o boleta para alumnos y servicio social.
   void setStudentNameSearchQuery(String query) {
     _studentNameSearchQuery = query;
     notifyListeners();
   }
 
-  /// Checks whether an active report already exists for [laboratory] + [equipmentCode].
+  /// Verifica si ya existe un reporte activo para la combinación [laboratory] + [equipmentCode].
   Future<TicketModel?> checkActiveDuplicate({
     required String laboratory,
     required String equipmentCode,
@@ -670,8 +672,8 @@ class TicketsViewModel extends ChangeNotifier {
     );
   }
 
-  /// Jefe de la UDI action: Modifies a user's type from `alumno` to `servicio_social`
-  /// (or back to `alumno`).
+  /// Acción del Jefe de la UDI: cambia el rol de un usuario de `alumno` a `servicio_social`
+  /// (o lo revierte a `alumno`).
   Future<bool> changeStudentRole({
     required String targetUserId,
     required UserRole newRole,
@@ -701,7 +703,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI action: Approves a verified `trabajador_udi` registration.
+  /// Acción del Jefe de la UDI: aprueba el registro de un `trabajador_udi` con correo verificado.
   Future<bool> approveWorkerRegistration(String workerUserId) async {
     try {
       final approved = await ticketRepository.approveWorker(workerUserId);
@@ -718,7 +720,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI action: Rejects and removes an unapproved `trabajador_udi` request.
+  /// Acción del Jefe de la UDI: rechaza y elimina una solicitud pendiente de `trabajador_udi`.
   Future<bool> rejectWorkerRegistration(UserModel pendingWorker) async {
     try {
       await ticketRepository.rejectWorker(pendingWorker.id);
@@ -734,7 +736,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Jefe de la UDI action: Selects or changes which single UDI worker can register social service hours.
+  /// Acción del Jefe de la UDI: selecciona o cambia al único trabajador de la UDI facultado para registrar horas de Servicio Social.
   Future<bool> setDesignatedHoursWorker({
     required UserModel worker,
     required UserModel jefeUser,
@@ -755,7 +757,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Registers social service hours from [checkIn] and [checkOut] timestamps.
+  /// Registra horas de servicio social a partir de las marcas de tiempo [checkIn] y [checkOut].
   Future<bool> recordHoursForSocialService({
     required UserModel student,
     required UserModel recorder,
@@ -786,7 +788,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Edits an existing social service hour record (`checkIn` & `checkOut`).
+  /// Edita un registro existente de horas de servicio social (`checkIn` y `checkOut`).
   Future<bool> updateSocialServiceHourEntry({
     required String recordId,
     required UserModel actor,
@@ -817,7 +819,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Deletes a social service hour record.
+  /// Elimina un registro de horas de servicio social.
   Future<bool> deleteSocialServiceHourEntry({
     required String recordId,
     required UserModel actor,
@@ -840,7 +842,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Changes the selected date (`YYYY-MM-DD`) for the daily ESCOM lab occupancy table.
+  /// Cambia la fecha seleccionada (`YYYY-MM-DD`) para la tabla diaria de ocupación de laboratorios ESCOM.
   Future<void> selectOccupancyDate(String date) async {
     _selectedOccupancyDate = date;
     notifyListeners();
@@ -854,7 +856,7 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Dichotomous laboratory occupancy update (`isOccupied` true/false) for an ESCOM hour slot.
+  /// Actualización dicotómica de ocupación de laboratorio (`isOccupied` verdadero/falso) para un bloque de Hora ESCOM.
   Future<bool> setLaboratorySlotOccupancy({
     required String labCode,
     required String hourSlot,
@@ -884,8 +886,8 @@ class TicketsViewModel extends ChangeNotifier {
     }
   }
 
-  /// Alumno de Servicio Social action: Requests help from other UDI personnel
-  /// to solve a problem on an assigned ticket.
+  /// Acción de Alumno de Servicio Social: solicita apoyo al resto del personal de la UDI
+  /// para resolver un problema en un ticket asignado.
   Future<bool> requestHelpFromUdi({
     required String ticketId,
     required UserModel requester,

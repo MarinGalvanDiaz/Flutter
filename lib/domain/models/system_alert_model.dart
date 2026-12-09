@@ -1,7 +1,11 @@
-/// Immutable domain model representing the global internet outage state and
-/// designated social service hours registrar controlled by the Jefe de la UDI.
+/// Modelo de dominio inmutable que representa el estado global de falla de internet
+/// y el trabajador de la UDI designado para registrar horas de servicio social,
+/// ambos controlados por el Jefe de la UDI.
 class SystemAlertModel {
-  /// Creates a [SystemAlertModel].
+  /// Crea una instancia de [SystemAlertModel] indicando si la alerta global está
+  /// activa ([internetOutageActive]), el mensaje visible ([outageMessage]), la fecha
+  /// de actualización ([updatedAt]) y los datos opcionales del responsable ([updatedBy],
+  /// [designatedHoursWorkerId], [designatedHoursWorkerName]).
   const SystemAlertModel({
     required this.internetOutageActive,
     required this.outageMessage,
@@ -11,25 +15,25 @@ class SystemAlertModel {
     this.designatedHoursWorkerName = 'Ing. Carlos Méndez (Trabajador UDI)',
   });
 
-  /// Whether the Jefe de la UDI has activated the global internet outage banner.
+  /// Indica si el Jefe de la UDI activó el aviso global de falla en el servicio de internet.
   final bool internetOutageActive;
 
-  /// Message displayed to all ESCOM students to prevent duplicate network tickets.
+  /// Mensaje informativo mostrado a todos los alumnos de la ESCOM para evitar reportes duplicados de red.
   final String outageMessage;
 
-  /// User ID of the Jefe de la UDI who last toggled the status.
+  /// Identificador del Jefe de la UDI que realizó la última modificación del estado.
   final String? updatedBy;
 
-  /// User ID of the single UDI worker authorized by the Jefe to register social service hours.
+  /// Identificador del único trabajador de la UDI autorizado por el Jefe para registrar horas de servicio social.
   final String? designatedHoursWorkerId;
 
-  /// Display name of the designated UDI worker for social service hours.
+  /// Nombre visible del trabajador de la UDI designado para el registro de horas de servicio social.
   final String? designatedHoursWorkerName;
 
-  /// Timestamp of the last update.
+  /// Marca de tiempo de la última actualización registrada.
   final DateTime updatedAt;
 
-  /// Default inactive alert state.
+  /// Estado inicial predeterminado con la alerta global de falla inactiva.
   factory SystemAlertModel.initial() => SystemAlertModel(
         internetOutageActive: false,
         outageMessage:
@@ -39,7 +43,7 @@ class SystemAlertModel {
         updatedAt: DateTime.now(),
       );
 
-  /// Deserializes a [SystemAlertModel] from JSON.
+  /// Deserializa una instancia de [SystemAlertModel] a partir de un mapa [json].
   factory SystemAlertModel.fromJson(Map<String, dynamic> json) {
     return SystemAlertModel(
       internetOutageActive: json['internetOutageActive'] as bool? ?? false,
@@ -55,7 +59,7 @@ class SystemAlertModel {
     );
   }
 
-  /// Serializes this [SystemAlertModel] to JSON.
+  /// Serializa esta instancia de [SystemAlertModel] a formato JSON.
   Map<String, dynamic> toJson() => <String, dynamic>{
         'internetOutageActive': internetOutageActive,
         'outageMessage': outageMessage,
@@ -65,7 +69,8 @@ class SystemAlertModel {
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
-  /// Returns a copy with updated properties.
+  /// Devuelve una copia de este modelo con las propiedades modificadas que se especifiquen.
+  /// Si no se proporciona [updatedAt], asigna la fecha y hora actual.
   SystemAlertModel copyWith({
     bool? internetOutageActive,
     String? outageMessage,

@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import '../config/env_config.dart';
 import '../models/backend_models.dart';
 
-/// Callback to persist email delivery logs in the database.
+/// Función de retorno para registrar en base de datos cada intento de envío de correo.
 typedef EmailLogCallback = Future<void> Function({
   required String eventType,
   required List<String> recipients,
@@ -16,17 +16,18 @@ typedef EmailLogCallback = Future<void> Function({
   String? errorMessage,
 });
 
-/// Service that sends transactional emails via Mailtrap (SMTP and HTTP API).
+/// Servicio encargado de enviar correos transaccionales vía Mailtrap (API HTTP y SMTP).
 ///
-/// Implements the two core notification rules required by UDI ESCOM:
-/// 1. **Report Created**: Sends receipt confirmation to the reporting **Student**
-///    AND to the **Jefe de la UDI**.
-/// 2. **Report Closed**: Sends closure notification to **3 recipients**:
-///    - The **person who closed the report** (Trabajador UDI, Servicio Social, or Jefe)
-///    - The **Jefe de la UDI**
-///    - The **Student** who reported the issue.
+/// Implementa las notificaciones automáticas requeridas por la UDI ESCOM:
+/// 1. **Reporte creado**: envía acuse de recibo al **Alumno** reportante y al
+///    **Jefe de la UDI**.
+/// 2. **Reporte cerrado**: notifica a **3 destinatarios**: la persona que cerró
+///    el reporte (Trabajador UDI, Servicio Social o Jefe), el **Jefe de la UDI**
+///    y el **Alumno** reportante.
+/// 3. Flujos de verificación de correo, aprobación de trabajadores, recuperación
+///    de contraseña y conclusión de las 480 horas de servicio social.
 class MailtrapService {
-  /// Creates a [MailtrapService] configured via [EnvConfig].
+  /// Crea una instancia de [MailtrapService] configurada mediante [EnvConfig].
   MailtrapService({
     required this.config,
     this.onEmailLogged,
@@ -37,11 +38,11 @@ class MailtrapService {
   final EmailLogCallback? onEmailLogged;
   final http.Client _httpClient;
 
-  /// Sends acknowledgement emails when a student creates a report.
+  /// Envía el acuse de recibo cuando un alumno registra un nuevo reporte.
   ///
-  /// Recipients:
-  /// 1. Student who created the report (`ticket.createdByEmail`)
-  /// 2. Jefe de la UDI (`jefeEmail`)
+  /// Destinatarios:
+  /// 1. El alumno que creó el reporte (`ticket.createdByEmail`).
+  /// 2. El Jefe de la UDI (`jefeEmailOverride` o el configurado en entorno).
   Future<List<String>> sendReportCreatedEmails({
     required TicketRecord ticket,
     String? jefeEmailOverride,
@@ -100,13 +101,12 @@ class MailtrapService {
     return recipients;
   }
 
-  /// Sends notification emails when a ticket is closed by a UDI worker,
-  /// social service student, or UDI chief.
+  /// Envía la notificación de cierre cuando un ticket es concluido con evidencia.
   ///
-  /// Recipients:
-  /// 1. The person who closed the report (`closerEmail`)
-  /// 2. The Jefe de la UDI (`jefeEmail`)
-  /// 3. The Student who originally reported it (`ticket.createdByEmail`)
+  /// Destinatarios:
+  /// 1. Quien cerró el reporte (`closerEmail`).
+  /// 2. El Jefe de la UDI (`jefeEmailOverride` o el configurado en entorno).
+  /// 3. El alumno que originó el reporte (`ticket.createdByEmail`).
   Future<List<String>> sendReportClosedEmails({
     required TicketRecord ticket,
     required String closerName,
@@ -164,7 +164,7 @@ class MailtrapService {
     return recipients;
   }
 
-  /// Sends a password recovery verification code via Mailtrap (RF1).
+  /// Envía un código temporal de 6 dígitos para recuperación de contraseña vía Mailtrap.
   Future<void> sendPasswordResetEmail({
     required String email,
     required String fullName,
@@ -188,7 +188,7 @@ class MailtrapService {
     );
   }
 
-  /// Sends a 6-digit registration email verification code via Mailtrap.
+  /// Envía el código de verificación de 6 dígitos tras el registro de una cuenta nueva.
   Future<void> sendRegistrationVerificationEmail({
     required String email,
     required String fullName,
@@ -233,8 +233,8 @@ class MailtrapService {
     );
   }
 
-  /// Notifies the Jefe de la UDI when a newly registered UDI worker verifies
-  /// their email and awaits approval.
+  /// Notifica al Jefe de la UDI cuando un Trabajador UDI recién registrado
+  /// verifica su correo y queda en espera de aprobación.
   Future<List<String>> sendWorkerApprovalRequestToJefeEmail({
     required UserRecord worker,
     String? jefeEmailOverride,
@@ -281,7 +281,7 @@ class MailtrapService {
     return recipients;
   }
 
-  /// Notifies a UDI worker via Mailtrap once the Jefe de la UDI approves their account.
+  /// Notifica al Trabajador UDI por Mailtrap cuando el Jefe aprueba su cuenta.
   Future<List<String>> sendWorkerApprovedEmail({
     required UserRecord worker,
   }) async {
@@ -315,8 +315,8 @@ class MailtrapService {
     return recipients;
   }
 
-  /// Sends an email notification via Mailtrap to both the Jefe de la UDI and the
-  /// Social Service student when the student completes their 480 required hours.
+  /// Notifica por Mailtrap al Jefe de la UDI y al alumno de Servicio Social
+  /// cuando este alcanza o supera las 480 horas requeridas.
   Future<List<String>> sendSocialServiceHoursCompletedEmails({
     required UserRecord student,
     required double totalHours,
@@ -371,6 +371,8 @@ class MailtrapService {
     return recipients;
   }
 
+  /// Despacha un correo intentando primero la API HTTP de Mailtrap, con respaldo a
+  /// SMTP si falla o no hay token, o registrándolo en modo sandbox si solo hay placeholders.
   Future<void> _dispatchEmail({
     required String eventType,
     required List<String> recipients,
@@ -396,31 +398,60 @@ class MailtrapService {
 
     try {
       if (hasRealApiToken) {
-        await _sendViaMailtrapHttpApi(
-          apiToken: apiToken,
-          recipients: recipients,
-          subject: subject,
-          htmlBody: htmlBody,
-        );
-        status = 'SENT_MAILTRAP_API';
+        try {
+          await _sendViaMailtrapHttpApi(
+            apiToken: apiToken,
+            fromEmail: liveConfig.mailtrapFromEmail,
+            fromName: liveConfig.mailtrapFromName,
+            recipients: recipients,
+            subject: subject,
+            htmlBody: htmlBody,
+          );
+          status = 'SENT_MAILTRAP_API';
+        } on Object catch (apiError) {
+          if (hasRealSmtpCredentials) {
+            stderr.writeln(
+              '[UDI-ESCOM Mailtrap] HTTP API falló ($apiError), reintentando vía SMTP ${liveConfig.mailtrapHost}:${liveConfig.mailtrapPort}...',
+            );
+            await _sendViaMailtrapSmtp(
+              host: liveConfig.mailtrapHost,
+              port: liveConfig.mailtrapPort,
+              username: smtpUser,
+              password: smtpPass,
+              fromEmail: liveConfig.mailtrapFromEmail,
+              fromName: liveConfig.mailtrapFromName,
+              recipients: recipients,
+              subject: subject,
+              htmlBody: htmlBody,
+            );
+            status = 'SENT_MAILTRAP_SMTP';
+          } else {
+            rethrow;
+          }
+        }
       } else if (hasRealSmtpCredentials) {
         await _sendViaMailtrapSmtp(
           host: liveConfig.mailtrapHost,
           port: liveConfig.mailtrapPort,
           username: smtpUser,
           password: smtpPass,
+          fromEmail: liveConfig.mailtrapFromEmail,
+          fromName: liveConfig.mailtrapFromName,
           recipients: recipients,
           subject: subject,
           htmlBody: htmlBody,
         );
         status = 'SENT_MAILTRAP_SMTP';
       } else {
-        // Sandbox simulation log when placeholder credentials are in ../.env
+        // Simula el envío en bitácora cuando el archivo .env aún tiene credenciales de ejemplo.
         status = 'SANDBOX_LOGGED';
       }
     } on Object catch (e) {
       status = 'ERROR_FALLBACK_LOGGED';
       errorMessage = e.toString();
+      stderr.writeln(
+        '[UDI-ESCOM Mailtrap Error] event=$eventType recipients=$recipients error=$e',
+      );
     }
 
     if (onEmailLogged != null) {
@@ -435,8 +466,11 @@ class MailtrapService {
     }
   }
 
+  /// Envía el correo en formato HTML mediante la API HTTP transaccional de Mailtrap.
   Future<void> _sendViaMailtrapHttpApi({
     required String apiToken,
+    required String fromEmail,
+    required String fromName,
     required List<String> recipients,
     required String subject,
     required String htmlBody,
@@ -444,8 +478,8 @@ class MailtrapService {
     final uri = Uri.parse('https://send.api.mailtrap.io/api/send');
     final payload = <String, Object>{
       'from': <String, String>{
-        'email': config.mailtrapFromEmail,
-        'name': config.mailtrapFromName,
+        'email': fromEmail,
+        'name': fromName,
       },
       'to': recipients.map((email) => <String, String>{'email': email}).toList(),
       'subject': subject,
@@ -465,62 +499,144 @@ class MailtrapService {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException(
-        'Mailtrap API respondió con estado ${response.statusCode}',
+        'Mailtrap API respondió con estado ${response.statusCode}: ${response.body}',
       );
     }
   }
 
+  /// Envía el correo directamente por protocolo SMTP (STARTTLS/TLS y AUTH LOGIN).
   Future<void> _sendViaMailtrapSmtp({
     required String host,
     required int port,
     required String username,
     required String password,
+    required String fromEmail,
+    required String fromName,
     required List<String> recipients,
     required String subject,
     required String htmlBody,
   }) async {
-    final socket =
-        await Socket.connect(host, port, timeout: const Duration(seconds: 6));
+    Socket activeSocket = port == 465
+        ? await SecureSocket.connect(
+            host,
+            port,
+            timeout: const Duration(seconds: 8),
+          )
+        : await Socket.connect(
+            host,
+            port,
+            timeout: const Duration(seconds: 8),
+          );
+
+    StreamIterator<List<int>>? iterator;
+    final lineBuffer = StringBuffer();
+
+    Future<({int code, String text})> readResponse() async {
+      iterator ??= StreamIterator<List<int>>(activeSocket);
+      final lines = <String>[];
+      while (true) {
+        while (!lineBuffer.toString().contains('\n')) {
+          final hasNext = await iterator!
+              .moveNext()
+              .timeout(const Duration(seconds: 8));
+          if (!hasNext) {
+            throw const SocketException('El servidor SMTP cerró la conexión.');
+          }
+          lineBuffer.write(utf8.decode(iterator!.current, allowMalformed: true));
+        }
+
+        final content = lineBuffer.toString();
+        final idx = content.indexOf('\n');
+        final line = content.substring(0, idx).replaceAll('\r', '');
+        final remaining = content.substring(idx + 1);
+        lineBuffer
+          ..clear()
+          ..write(remaining);
+
+        lines.add(line);
+        if (line.length >= 4 && line[3] == ' ') {
+          final code = int.tryParse(line.substring(0, 3)) ?? 0;
+          return (code: code, text: lines.join('\n'));
+        }
+      }
+    }
+
+    Future<({int code, String text})> sendCommand(
+      String cmd,
+      List<int> expectedCodes,
+    ) async {
+      activeSocket.add(utf8.encode('$cmd\r\n'));
+      await activeSocket.flush();
+      final resp = await readResponse();
+      if (!expectedCodes.contains(resp.code)) {
+        throw SocketException(
+          'SMTP error en "$cmd" -> ${resp.code} ${resp.text}',
+        );
+      }
+      return resp;
+    }
+
     try {
-      void writeLine(String cmd) {
-        socket.add(utf8.encode('$cmd\r\n'));
+      final greeting = await readResponse();
+      if (greeting.code != 220) {
+        throw SocketException('Saludo SMTP inesperado: ${greeting.text}');
       }
 
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      writeLine('EHLO escom.ipn.mx');
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      writeLine('AUTH LOGIN');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      writeLine(base64.encode(utf8.encode(username)));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      writeLine(base64.encode(utf8.encode(password)));
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      var ehlo = await sendCommand('EHLO escom.ipn.mx', <int>[250]);
+      if (port != 465 && ehlo.text.toUpperCase().contains('STARTTLS')) {
+        await sendCommand('STARTTLS', <int>[220]);
+        await iterator?.cancel();
+        iterator = null;
+        lineBuffer.clear();
+        activeSocket = await SecureSocket.secure(activeSocket, host: host);
+        ehlo = await sendCommand('EHLO escom.ipn.mx', <int>[250]);
+      }
 
-      writeLine('MAIL FROM:<${config.mailtrapFromEmail}>');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await sendCommand('AUTH LOGIN', <int>[334]);
+      await sendCommand(base64.encode(utf8.encode(username)), <int>[334]);
+      await sendCommand(base64.encode(utf8.encode(password)), <int>[235]);
+
+      await sendCommand('MAIL FROM:<$fromEmail>', <int>[250]);
       for (final rcpt in recipients) {
-        writeLine('RCPT TO:<$rcpt>');
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+        await sendCommand('RCPT TO:<$rcpt>', <int>[250, 251]);
       }
 
-      writeLine('DATA');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final headers = <String>[
-        'From: "${config.mailtrapFromName}" <${config.mailtrapFromEmail}>',
+      await sendCommand('DATA', <int>[354]);
+      final encodedSubject =
+          '=?UTF-8?B?${base64.encode(utf8.encode(subject))}?=';
+      // Aplica transparencia de punto (dot-stuffing) según RFC 5321 para no cerrar DATA antes de tiempo.
+      final safeBody = htmlBody
+          .replaceAll('\r\n', '\n')
+          .split('\n')
+          .map((l) => l.startsWith('.') ? '.$l' : l)
+          .join('\r\n');
+
+      final message = <String>[
+        'From: "$fromName" <$fromEmail>',
         'To: ${recipients.join(", ")}',
-        'Subject: $subject',
+        'Subject: $encodedSubject',
         'MIME-Version: 1.0',
         'Content-Type: text/html; charset=UTF-8',
         '',
-        htmlBody,
+        safeBody,
         '.',
       ].join('\r\n');
-      writeLine(headers);
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      writeLine('QUIT');
-      await socket.flush();
+
+      activeSocket.add(utf8.encode('$message\r\n'));
+      await activeSocket.flush();
+      final dataResp = await readResponse();
+      if (dataResp.code != 250) {
+        throw SocketException('Error al enviar cuerpo SMTP: ${dataResp.text}');
+      }
+
+      try {
+        await sendCommand('QUIT', <int>[221]);
+      } on Object {
+        // Ignora errores al cerrar sesión SMTP si el mensaje ya fue aceptado con código 250.
+      }
     } finally {
-      await socket.close();
+      await iterator?.cancel();
+      await activeSocket.close();
     }
   }
 }

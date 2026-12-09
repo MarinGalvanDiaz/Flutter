@@ -1,10 +1,10 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// Dispatches native local notifications on the mobile device (RF3) when:
-/// - A report is created or queued offline
-/// - Offline reports automatically synchronize when internet returns
-/// - The Jefe de la UDI activates the global internet outage alert
-/// - A report is closed with finished-work photo evidence
+/// Emite notificaciones locales nativas en el dispositivo móvil (RF3) cuando:
+/// - Se crea o encola un reporte en modo sin conexión
+/// - Los reportes offline se sincronizan automáticamente al volver el internet
+/// - El Jefe de la UDI activa la alerta global de falla en el servicio de internet
+/// - Se cierra un reporte con evidencia fotográfica del trabajo terminado
 class LocalNotificationService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -12,7 +12,7 @@ class LocalNotificationService {
   bool _initialized = false;
   int _notificationIdCounter = 100;
 
-  /// Initializes Android and iOS local notification channels.
+  /// Inicializa los canales de notificación local para Android e iOS y solicita permisos.
   Future<void> initialize() async {
     if (_initialized) return;
     try {
@@ -39,12 +39,12 @@ class LocalNotificationService {
 
       _initialized = true;
     } on Object {
-      // Gracefully ignore in headless unit test runner.
+      // Ignorar de forma segura en ejecutores de pruebas unitarias sin interfaz (headless).
       _initialized = false;
     }
   }
 
-  /// Triggers an immediate local notification on the user's device.
+  /// Muestra de inmediato una notificación local en el dispositivo con [title] y [body].
   Future<void> showNotification({
     required String title,
     required String body,
@@ -71,7 +71,7 @@ class LocalNotificationService {
         details,
       );
     } on Object {
-      // Never crash on notification permission denial (RNF2 Confiabilidad).
+      // Nunca provocar un cierre inesperado si el usuario deniega permisos de notificación (RNF2 Confiabilidad).
     }
   }
 }

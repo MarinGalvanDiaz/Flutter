@@ -4,10 +4,10 @@ import '../../../../data/repositories/auth_repository.dart';
 import '../../../../data/services/api_client_service.dart';
 import '../../../../domain/models/user_model.dart';
 
-/// MVVM ViewModel for user authentication, session control, email verification,
-/// password recovery, and profile preferences (RF1).
+/// ViewModel MVVM para autenticación de usuarios, control de sesión, verificación
+/// de correo, recuperación de contraseña y preferencias de perfil (RF1).
 class AuthViewModel extends ChangeNotifier {
-  /// Creates an [AuthViewModel].
+  /// Crea una instancia de [AuthViewModel].
   AuthViewModel({required this.authRepository});
 
   final AuthRepository authRepository;
@@ -19,28 +19,28 @@ class AuthViewModel extends ChangeNotifier {
   String? _pendingVerificationEmail;
   ThemeMode _themeMode = ThemeMode.light;
 
-  /// Currently authenticated user.
+  /// Usuario actualmente autenticado en la sesión activa.
   UserModel? get currentUser => _currentUser;
 
-  /// Whether a session is currently active.
+  /// Indica si existe una sesión de usuario activa.
   bool get isAuthenticated => _currentUser != null;
 
-  /// Whether an authentication request is in flight.
+  /// Indica si hay una solicitud de autenticación en curso.
   bool get isLoading => _isLoading;
 
-  /// Latest user-facing error message, if any.
+  /// Último mensaje de error dirigido al usuario, si existe.
   String? get errorMessage => _errorMessage;
 
-  /// Latest informational confirmation message, if any.
+  /// Último mensaje informativo de confirmación, si existe.
   String? get infoMessage => _infoMessage;
 
-  /// Email awaiting 6-digit verification if the user tried to sign in before verifying.
+  /// Correo pendiente de verificación de 6 dígitos si el usuario intentó iniciar sesión sin verificarlo.
   String? get pendingVerificationEmail => _pendingVerificationEmail;
 
-  /// Active theme preference (Light / Dark mode in RF1 Profile Preferences).
+  /// Preferencia de tema visual activa (modo claro u oscuro en preferencias de perfil RF1).
   ThemeMode get themeMode => _themeMode;
 
-  /// Restores any encrypted JWT session from [AuthRepository] on launch.
+  /// Restaura al iniciar la aplicación cualquier sesión JWT cifrada guardada en [AuthRepository].
   Future<void> initializeSession() async {
     _isLoading = true;
     notifyListeners();
@@ -54,7 +54,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Authenticates with email/boleta and password.
+  /// Autentica al usuario mediante correo institucional o identificador (boleta/empleado) y contraseña.
   Future<bool> login({
     required String emailOrIdentifier,
     required String password,
@@ -72,6 +72,7 @@ class AuthViewModel extends ChangeNotifier {
       );
       _currentUser = result.user;
       return true;
+    // Si la cuenta aún no verifica su correo, conserva el correo para redirigir al flujo de código.
     } on EmailVerificationRequiredException catch (e) {
       _pendingVerificationEmail = e.email;
       _errorMessage = e.message;
@@ -85,7 +86,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Step 1 of Registration: Submits user data and sends a 6-digit verification code by email.
+  /// Paso 1 del registro: envía los datos del usuario y manda un código de verificación de 6 dígitos por correo.
   Future<({bool sent, bool requiresJefeApproval, String? email})>
       requestRegistration({
     required String identifier,
@@ -125,10 +126,10 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Step 2 of Registration: Verifies the 6-digit code sent by email.
+  /// Paso 2 del registro: valida el código de 6 dígitos enviado al correo electrónico.
   ///
-  /// Returns `verified: true, pendingApproval: false` (and authenticates immediately)
-  /// for `alumno`, or `verified: true, pendingApproval: true` for `trabajador_udi`.
+  /// Devuelve `verified: true, pendingApproval: false` (y autentica de inmediato)
+  /// para `alumno`, o `verified: true, pendingApproval: true` para `trabajador_udi`.
   Future<({bool verified, bool pendingApproval, String? message})>
       verifyEmailCode({
     required String email,
@@ -164,7 +165,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Resends a new 6-digit verification code to [email].
+  /// Reenvía un nuevo código de verificación de 6 dígitos a [email].
   Future<bool> resendVerificationCode(String email) async {
     _isLoading = true;
     _errorMessage = null;
@@ -184,7 +185,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Updates the active user's profile and optional BCrypt password (RF1).
+  /// Actualiza el perfil del usuario activo y, opcionalmente, su contraseña con hash BCrypt (RF1).
   Future<bool> updateProfile({
     required String fullName,
     String? phone,
@@ -215,7 +216,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Sends a password recovery email via Mailtrap (RF1).
+  /// Envía un correo de recuperación de contraseña mediante Mailtrap (RF1).
   Future<bool> sendPasswordReset(String email) async {
     _isLoading = true;
     _errorMessage = null;
@@ -236,7 +237,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Confirms the 6-digit recovery code and updates the password (RF1).
+  /// Confirma el código de recuperación de 6 dígitos y actualiza la contraseña (RF1).
   Future<bool> confirmPasswordReset({
     required String email,
     required String code,
@@ -264,21 +265,21 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Toggles between Light and Dark theme modes (RF1 Account Preferences).
+  /// Alterna entre los modos de tema claro y oscuro (preferencias de cuenta RF1).
   void toggleThemeMode() {
     _themeMode =
         _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
     notifyListeners();
   }
 
-  /// Clears any active feedback banners.
+  /// Limpia los banners de mensajes informativos o de error activos.
   void clearMessages() {
     _errorMessage = null;
     _infoMessage = null;
     notifyListeners();
   }
 
-  /// Permanently deletes the current user's account/profile and logs out.
+  /// Elimina de forma permanente la cuenta del usuario actual y cierra la sesión.
   Future<bool> deleteAccount() async {
     _isLoading = true;
     _errorMessage = null;
@@ -297,7 +298,7 @@ class AuthViewModel extends ChangeNotifier {
     }
   }
 
-  /// Logs out securely and wipes the stored JWT token (RF1).
+  /// Cierra la sesión de forma segura y borra el token JWT almacenado (RF1).
   Future<void> logout() async {
     await authRepository.logout();
     _currentUser = null;

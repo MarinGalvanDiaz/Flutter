@@ -3,10 +3,11 @@ import '../../domain/models/user_model.dart';
 import '../services/api_client_service.dart';
 import '../services/secure_storage_service.dart';
 
-/// Repository acting as the single source of truth for authentication,
-/// BCrypt password updates, JWT session management, and user profile (RF1).
+/// Repositorio que actúa como única fuente de verdad para la autenticación,
+/// actualización de contraseñas con BCrypt, gestión de sesiones JWT y perfil de usuario (RF1).
 class AuthRepository {
-  /// Creates an [AuthRepository].
+  /// Crea una instancia de [AuthRepository] inyectando [apiClient] para comunicación
+  /// remota/espejo y [secureStorage] para persistencia cifrada de credenciales.
   AuthRepository({
     required this.apiClient,
     required this.secureStorage,
@@ -17,10 +18,11 @@ class AuthRepository {
 
   UserModel? _currentUser;
 
-  /// The currently authenticated user, if any.
+  /// Usuario autenticado actualmente en memoria, o `null` si no hay sesión iniciada.
   UserModel? get currentUser => _currentUser;
 
-  /// Restores an existing JWT session from encrypted storage on app startup.
+  /// Restaura una sesión JWT existente desde el almacenamiento cifrado al iniciar la app.
+  /// Devuelve el [UserModel] almacenado si existe un token válido; en caso contrario, `null`.
   Future<UserModel?> restoreSession() async {
     final token = await secureStorage.readToken();
     final user = await secureStorage.readUser();
@@ -31,7 +33,8 @@ class AuthRepository {
     return null;
   }
 
-  /// Signs in with email or boleta/employee ID and password.
+  /// Inicia sesión validando [emailOrIdentifier] (correo, boleta o número de empleado)
+  /// y [password], guardando el token JWT y el perfil en almacenamiento seguro.
   Future<({UserModel user, SystemAlertModel alert})> login({
     required String emailOrIdentifier,
     required String password,
@@ -48,8 +51,9 @@ class AuthRepository {
     return (user: result.user, alert: result.alert);
   }
 
-  /// Step 1 of Registration: Submits user registration and triggers a 6-digit
-  /// email verification code via Mailtrap.
+  /// Paso 1 del registro: envía los datos del usuario ([identifier], [fullName],
+  /// [email], [password], [role] y [phone] opcional) y dispara un código de
+  /// verificación de 6 dígitos por correo vía Mailtrap.
   Future<({String email, bool requiresJefeApproval, String message})>
       requestRegistration({
     required String identifier,
@@ -69,12 +73,12 @@ class AuthRepository {
     );
   }
 
-  /// Step 2 of Registration: Validates the 6-digit email verification code.
+  /// Paso 2 del registro: valida el código de verificación [code] enviado a [email].
   ///
-  /// - If the account requires no further approval (e.g. `alumno`), saves the
-  ///   session JWT and authenticates immediately.
-  /// - If the account is a `trabajador_udi`, returns `pendingApproval: true`
-  ///   without opening a session until the Jefe de la UDI approves it.
+  /// - Si la cuenta no requiere aprobación adicional (p. ej. `alumno`), guarda el
+  ///   token JWT de sesión y autentica al usuario de inmediato.
+  /// - Si la cuenta corresponde a `trabajador_udi`, devuelve `pendingApproval: true`
+  ///   sin abrir sesión hasta que el Jefe de la UDI la apruebe.
   Future<({bool pendingApproval, UserModel user, String message})>
       verifyRegistrationEmail({
     required String email,
@@ -100,12 +104,14 @@ class AuthRepository {
     );
   }
 
-  /// Resends a 6-digit verification code to an unverified email address.
+  /// Reenvía un nuevo código de verificación de 6 dígitos a un correo [email] aún no verificado.
   Future<String> resendVerificationCode(String email) {
     return apiClient.resendVerificationCode(email);
   }
 
-  /// Updates the active user's profile and optional BCrypt password (RF1).
+  /// Actualiza el perfil del usuario activo ([fullName], [phone], [avatarUrl]) y,
+  /// opcionalmente, su contraseña cifrada con BCrypt mediante [newPassword] (RF1).
+  /// Lanza [StateError] si no hay una sesión activa.
   Future<UserModel> updateProfile({
     required String fullName,
     String? phone,
@@ -131,12 +137,12 @@ class AuthRepository {
     return updated;
   }
 
-  /// Sends a password recovery code via Mailtrap (RF1).
+  /// Solicita el envío de un código de recuperación de contraseña por correo vía Mailtrap a [email] (RF1).
   Future<void> requestPasswordReset(String email) async {
     await apiClient.requestPasswordReset(email);
   }
 
-  /// Validates the 6-digit recovery code and updates the user's password (RF1).
+  /// Valida el código de recuperación [code] enviado a [email] y actualiza la contraseña a [newPassword] (RF1).
   Future<String> confirmPasswordReset({
     required String email,
     required String code,
@@ -149,13 +155,14 @@ class AuthRepository {
     );
   }
 
-  /// Securely logs out and clears the encrypted JWT token (RF1).
+  /// Cierra la sesión de forma segura limpiando el usuario en memoria y el token JWT cifrado (RF1).
   Future<void> logout() async {
     _currentUser = null;
     await secureStorage.clearSession();
   }
 
-  /// Permanently deletes the current user's profile and wipes the local session.
+  /// Elimina de forma permanente la cuenta del usuario actual en el servidor y borra la sesión local.
+  /// Lanza [StateError] si no existe una sesión activa.
   Future<void> deleteAccount() async {
     final user = _currentUser;
     if (user == null) {

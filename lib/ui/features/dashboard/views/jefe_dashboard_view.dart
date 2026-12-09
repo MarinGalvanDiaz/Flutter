@@ -13,12 +13,12 @@ import '../../tickets/views/close_ticket_modal.dart';
 import '../../tickets/views/ticket_detail_view.dart';
 import '../view_models/tickets_view_model.dart';
 
-/// Pocket UDI Jefe de la UDI views matching:
-/// - Figma Frame `07 · Inicio · Jefe de la UDI` when [isHomeOverview] is `true`
-/// - Figma Frame `08 · Todos los tickets` when [isHomeOverview] is `false`
-/// - Figma Frame `09 · Asignar ticket` in the interactive assignment sheet
+/// Vistas de Pocket UDI para el Jefe de la UDI alineadas con Figma:
+/// - Marco `07 · Inicio · Jefe de la UDI` cuando [isHomeOverview] es `true`
+/// - Marco `08 · Todos los tickets` cuando [isHomeOverview] es `false`
+/// - Marco `09 · Asignar ticket` en la hoja modal interactiva de asignación.
 class JefeDashboardView extends StatelessWidget {
-  /// Creates a [JefeDashboardView].
+  /// Crea una vista [JefeDashboardView].
   const JefeDashboardView({
     super.key,
     required this.currentUser,
@@ -38,6 +38,7 @@ class JefeDashboardView extends StatelessWidget {
   final VoidCallback? onBackToHome;
   final ValueChanged<String>? onOpenModule;
 
+  /// Extrae el nombre corto para el saludo inicial conservando títulos abreviados (ej. `"Ing. Laura"`).
   String _shortGreetingName() {
     final trimmed = currentUser.fullName.trim();
     final parts = trimmed.split(RegExp(r'\s+'));
@@ -47,8 +48,8 @@ class JefeDashboardView extends StatelessWidget {
     return parts.isNotEmpty ? parts.first : trimmed;
   }
 
-  /// Figma Frame `09 · Asignar ticket` bottom sheet supporting both
-  /// `Trabajadores` and `Servicio social`.
+  /// Hoja modal inferior del marco `09 · Asignar ticket` en Figma con soporte
+  /// tanto para `Trabajadores` como para `Servicio social`.
   Future<void> _showPocketAssignSheet(
     BuildContext context,
     TicketModel ticket, {
@@ -332,6 +333,7 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
+  /// Abre la hoja modal para cerrar el [ticket] adjuntando evidencia fotográfica obligatoria.
   Future<void> _openCloseModal(BuildContext context, TicketModel ticket) async {
     await showModalBottomSheet<bool>(
       context: context,
@@ -346,6 +348,7 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
+  /// Navega a la pantalla de detalle del [ticket] seleccionado.
   void _openTicketDetail(BuildContext context, TicketModel ticket) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -436,7 +439,7 @@ class JefeDashboardView extends StatelessWidget {
             const SizedBox(height: 16),
           ],
 
-          // Hero Card matching Figma 07 · Inicio · Jefe de la UDI
+          // Tarjeta principal destacada acorde al marco 07 · Inicio · Jefe de la UDI en Figma.
           const PocketHeroBannerCard(
             headline: 'Un campus\nconectado.',
             subtitle: 'Gestiona al equipo\ny sus solicitudes.',
@@ -498,7 +501,7 @@ class JefeDashboardView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // 2x2 Quick Access Grid matching Figma 07 · Inicio · Jefe de la UDI
+          // Cuadrícula 2x2 de accesos rápidos acorde al marco 07 · Inicio · Jefe de la UDI en Figma.
           Row(
             children: <Widget>[
               Expanded(
@@ -551,7 +554,7 @@ class JefeDashboardView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Secondary row so Laboratories, Social Service Hours & Speedtest remain 1 tap away
+          // Fila secundaria para mantener Laboratorios y Horas de Servicio a un toque de distancia.
           Row(
             children: <Widget>[
               Expanded(
@@ -640,7 +643,7 @@ class JefeDashboardView extends StatelessWidget {
     );
   }
 
-  /// Figma Frame `08 · Todos los tickets`.
+  /// Construye la pestaña completa de supervisión y filtros (`08 · Todos los tickets` en Figma).
   Widget _buildAllTicketsTab(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tickets = ticketsViewModel.filteredTickets;

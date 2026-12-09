@@ -20,7 +20,7 @@ import 'social_service_view.dart';
 import 'student_home_view.dart';
 import 'worker_tickets_view.dart';
 
-/// Descriptor for an independent screen/utility inside [MainShellView].
+/// Descriptor de una pantalla o utilidad independiente dentro de [MainShellView].
 class _UdiMenuModule {
   const _UdiMenuModule({
     required this.id,
@@ -35,19 +35,19 @@ class _UdiMenuModule {
   final String title;
   final String subtitle;
 
-  /// Which of the 4 Pocket UDI floating bottom tabs (`0..3`) highlights when active.
+  /// Índice de cuál de las 4 pestañas flotantes de Pocket UDI (`0..3`) se resalta al estar activo.
   final int navTabIndex;
   final IconData icon;
   final WidgetBuilder builder;
 }
 
-/// Pocket UDI persistent shell matching the Figma 4-tab floating pill bottom bar
-/// (`Tab bar · centrado` in `#09184D` with `#203574` active selection) and clean
-/// top-barless `#F2F3F4` screens per role, while keeping every utility module
-/// (`Incidencia global`, `Laboratorios`, `Horas S.S.`, and `Speedtest ESCOM`)
-/// 1 tap away from `Inicio` and the drawer.
+/// Contenedor principal persistente de Pocket UDI alineado a la barra inferior flotante
+/// de 4 pestañas de Figma (`Tab bar · centrado` en `#09184D` con selección activa `#203574`)
+/// y pantallas limpias sin barra superior en `#F2F3F4` por rol, manteniendo cada módulo
+/// auxiliar (`Incidencia global`, `Laboratorios`, `Horas S.S.` y `Speedtest ESCOM`)
+/// a un toque desde `Inicio` y el cajón lateral.
 class MainShellView extends StatefulWidget {
-  /// Creates a [MainShellView].
+  /// Crea una vista contenedora [MainShellView].
   const MainShellView({
     super.key,
     required this.authViewModel,
@@ -71,6 +71,7 @@ class _MainShellViewState extends State<MainShellView> {
   @override
   void initState() {
     super.initState();
+    // Carga el tablero inicial y configura un sondeo periódico de notificaciones locales cada 12 s.
     final user = widget.authViewModel.currentUser;
     if (user != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,10 +95,12 @@ class _MainShellViewState extends State<MainShellView> {
     super.dispose();
   }
 
+  /// Cambia el módulo activo mostrado en el cuerpo del shell.
   void _selectModule(String moduleId) {
     setState(() => _selectedModuleId = moduleId);
   }
 
+  /// Construye los íconos de campana (con punto de alerta) y menú lateral en el encabezado de inicio.
   Widget _buildHomeTrailingActions(UserModel user) {
     final hasPendingApprovals = user.role == UserRole.jefeUdi &&
         widget.ticketsViewModel.pendingWorkerApprovals.isNotEmpty;
@@ -159,6 +162,7 @@ class _MainShellViewState extends State<MainShellView> {
     );
   }
 
+  /// Define las 4 pestañas de la barra inferior flotante según el [role] autenticado.
   List<PocketNavItem> _buildBottomTabsForRole(UserRole role) {
     switch (role) {
       case UserRole.jefeUdi:
@@ -291,6 +295,7 @@ class _MainShellViewState extends State<MainShellView> {
     }
   }
 
+  /// Construye la lista de módulos navegables disponibles para [user] y su rol.
   List<_UdiMenuModule> _buildModulesForUser(UserModel user) {
     final trailing = _buildHomeTrailingActions(user);
 
@@ -638,12 +643,14 @@ class _MainShellViewState extends State<MainShellView> {
 
   @override
   Widget build(BuildContext context) {
+    // Carga el tablero inicial y configura un sondeo periódico de notificaciones locales cada 12 s.
     final user = widget.authViewModel.currentUser;
     if (user == null) return const SizedBox.shrink();
 
     return ListenableBuilder(
       listenable: widget.ticketsViewModel,
       builder: (context, _) {
+        // Despliega mensajes de retroalimentación o error del ViewModel como SnackBars flotantes después del frame.
         final feedback = widget.ticketsViewModel.lastFeedbackMessage;
         if (feedback != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -677,6 +684,7 @@ class _MainShellViewState extends State<MainShellView> {
         final modules = _buildModulesForUser(user);
         final bottomTabs = _buildBottomTabsForRole(user.role);
 
+        // Si el módulo elegido ya no existe para el rol actual, regresa al primero (Inicio).
         int activeModuleIndex =
             modules.indexWhere((m) => m.id == _selectedModuleId);
         if (activeModuleIndex < 0) {
@@ -710,6 +718,7 @@ class _MainShellViewState extends State<MainShellView> {
     );
   }
 
+  /// Construye el cajón lateral derecho con la identidad del usuario y accesos a todos sus módulos.
   Widget _buildPocketDrawer({
     required UserModel user,
     required List<_UdiMenuModule> modules,

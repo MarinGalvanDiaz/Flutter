@@ -1,13 +1,13 @@
-/// Defines the two report categories available to ESCOM students.
+/// Define las dos categorías de reporte disponibles para los alumnos de la ESCOM.
 enum TicketType {
-  /// Equipment malfunction: requires a description and allows an optional photo.
+  /// Mal funcionamiento de equipo: requiere descripción y permite adjuntar una foto opcional.
   malFuncionamiento(
     'mal_funcionamiento',
     'Mal Funcionamiento de Equipo',
     'Reporta fallas en computadoras, monitores, periféricos o nodos de laboratorio.',
   ),
 
-  /// Institutional email loss/request: requests the institutional email directly.
+  /// Pérdida o solicitud de correo institucional: solicita directamente la reposición de la cuenta.
   perdidaCorreo(
     'perdida_correo',
     'Pérdida de Correo Institucional',
@@ -27,7 +27,7 @@ enum TicketType {
   }
 }
 
-/// Defines the lifecycle states of an incidence report.
+/// Define los estados del ciclo de vida de un reporte de incidencia en la UDI.
 enum TicketStatus {
   abierto('abierto', 'Abierto / Sin Asignar'),
   asignadoTrabajador('asignado_trabajador', 'Asignado a Trabajador UDI'),
@@ -50,9 +50,10 @@ enum TicketStatus {
   }
 }
 
-/// Immutable domain model representing a UDI ESCOM ticket.
+/// Modelo de dominio inmutable que representa un ticket o reporte de incidencia de la UDI ESCOM.
 class TicketModel {
-  /// Creates a [TicketModel].
+  /// Crea una instancia de [TicketModel] con los datos de identificación, contenido,
+  /// asignación, estado de sincronización offline y marcas de tiempo del reporte.
   const TicketModel({
     required this.id,
     required this.folio,
@@ -100,10 +101,10 @@ class TicketModel {
   final String? equipmentCode;
   final bool institutionalEmailRequested;
 
-  /// Photo of the problem attached when lifting the ticket.
+  /// Fotografía opcional del problema capturada al levantar el reporte, codificada en Base64.
   final String? problemPhotoBase64;
 
-  /// Mandatory photo of the finished work attached when closing the ticket.
+  /// Fotografía obligatoria del trabajo terminado adjuntada al cerrar el ticket, en Base64.
   final String? resolutionPhotoBase64;
 
   final String? resolutionNotes;
@@ -128,7 +129,8 @@ class TicketModel {
   final DateTime? closedAt;
   final DateTime updatedAt;
 
-  /// Deserializes a [TicketModel] from JSON or SQLite map.
+  /// Deserializa un [TicketModel] desde un mapa JSON de la API o una fila de SQLite.
+  /// Admite valores booleanos tanto nativos como enteros (`1`/`0`) provenientes de SQLite.
   factory TicketModel.fromJson(Map<String, dynamic> json) {
     return TicketModel(
       id: json['id'] as String? ?? '',
@@ -178,7 +180,7 @@ class TicketModel {
     );
   }
 
-  /// Serializes this [TicketModel] to a JSON map.
+  /// Serializa este [TicketModel] a un mapa JSON para envío por API o almacenamiento local.
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'folio': folio,
@@ -215,7 +217,8 @@ class TicketModel {
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
-  /// Returns an updated copy of this [TicketModel].
+  /// Devuelve una copia actualizada de este [TicketModel] conservando los campos inmutables
+  /// de creación y actualizando [updatedAt] al instante actual si no se especifica.
   TicketModel copyWith({
     TicketStatus? status,
     String? title,

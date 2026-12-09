@@ -13,9 +13,10 @@ import '../../domain/models/udi_operations_models.dart';
 import '../../domain/models/user_model.dart';
 import 'secure_storage_service.dart';
 
-/// Exception thrown when a user attempts to sign in before verifying their email.
+/// Excepción lanzada cuando un usuario intenta iniciar sesión antes de verificar su correo electrónico.
 class EmailVerificationRequiredException implements Exception {
-  /// Creates an [EmailVerificationRequiredException].
+  /// Crea una instancia de [EmailVerificationRequiredException] con el [email] pendiente
+  /// y el mensaje descriptivo [message].
   const EmailVerificationRequiredException({
     required this.email,
     required this.message,
@@ -35,9 +36,10 @@ class _BackendClientError implements Exception {
   String toString() => message;
 }
 
-/// Represents a relevant email-backed push notification for a logged-in user.
+/// Representa una notificación relevante respaldada por correo electrónico para un usuario autenticado.
 class UserPushNotification {
-  /// Creates a [UserPushNotification].
+  /// Crea una instancia de [UserPushNotification] con su identificador [id], tipo de evento
+  /// [eventType], encabezado [title], contenido [body], fecha de envío [sentAt] y [ticketId] opcional.
   const UserPushNotification({
     required this.id,
     required this.eventType,
@@ -54,7 +56,7 @@ class UserPushNotification {
   final String? ticketId;
   final DateTime sentAt;
 
-  /// Deserializes a [UserPushNotification] from JSON.
+  /// Deserializa una instancia de [UserPushNotification] desde un mapa [json].
   factory UserPushNotification.fromJson(Map<String, dynamic> json) {
     return UserPushNotification(
       id: (json['id'] ?? '').toString(),
@@ -68,9 +70,10 @@ class UserPushNotification {
   }
 }
 
-/// Represents a logged Mailtrap email notification for visual verification.
+/// Representa un registro de envío de correo vía Mailtrap para verificación visual en la aplicación.
 class MailtrapDispatchSummary {
-  /// Creates a [MailtrapDispatchSummary].
+  /// Crea una instancia de [MailtrapDispatchSummary] registrando el tipo de evento [eventType],
+  /// los destinatarios [recipients], el asunto [subject], la marca temporal [timestamp] y el [folio] opcional.
   const MailtrapDispatchSummary({
     required this.eventType,
     required this.recipients,
@@ -86,14 +89,15 @@ class MailtrapDispatchSummary {
   final DateTime timestamp;
 }
 
-/// REST API client that communicates over HTTPS with the Dart + PostgreSQL
-/// backend server configured in `../.env` (`API_BASE_URL`).
+/// Cliente de la API REST que se comunica por HTTPS con el servidor backend Dart + PostgreSQL
+/// configurado en `../.env` (`API_BASE_URL`).
 ///
-/// Includes a resilient local mirror with real BCrypt password hashing and
-/// Mailtrap dispatch logging so the mobile app guarantees a 0% crash rate
-/// even when the remote server is unreachable during a live classroom defense.
+/// Incluye un espejo local resiliente con hashing real de contraseñas mediante BCrypt y registro
+/// de envíos Mailtrap para garantizar una tasa de fallos del 0 % en la app móvil incluso cuando
+/// el servidor remoto no sea accesible durante pruebas en vivo.
 class ApiClientService {
-  /// Creates an [ApiClientService].
+  /// Crea una instancia de [ApiClientService] usando [secureStorage] para leer tokens y cifrar
+  /// contraseñas con BCrypt, y un [httpClient] opcional para pruebas. Siembra el espejo local al iniciar.
   ApiClientService({
     required this.secureStorage,
     http.Client? httpClient,
@@ -104,7 +108,7 @@ class ApiClientService {
   final SecureStorageService secureStorage;
   final http.Client _httpClient;
 
-  // Embedded local mirror for resilient offline operation
+  // Espejo local embebido para operación resiliente sin conexión al backend
   final Map<String, UserModel> _localUsers = <String, UserModel>{};
   final Map<String, String> _localPasswordHashes = <String, String>{};
   final Map<String, String> _localVerificationCodes = <String, String>{};
@@ -120,11 +124,11 @@ class ApiClientService {
   int _localFolioSeq = 3;
   int _roundRobinIndex = 0;
 
-  /// Read-only list of Mailtrap emails sent during the session.
+  /// Lista de solo lectura con los correos de Mailtrap enviados durante la sesión actual.
   List<MailtrapDispatchSummary> get mailtrapLogs =>
       List<MailtrapDispatchSummary>.unmodifiable(_mailtrapLogs);
 
-  /// Exposes the local-mirror 6-digit verification code for automated offline tests.
+  /// Expone el código de verificación de 6 dígitos del espejo local para pruebas automatizadas offline.
   @visibleForTesting
   String? debugVerificationCodeForEmail(String email) {
     final normalized = email.trim().toLowerCase();
@@ -136,7 +140,7 @@ class ApiClientService {
     return null;
   }
 
-  /// Exposes the local-mirror 6-digit password reset code for automated offline tests.
+  /// Expone el código de restablecimiento de contraseña de 6 dígitos del espejo local para pruebas offline.
   @visibleForTesting
   String? debugResetCodeForEmail(String email) {
     final normalized = email.trim().toLowerCase();
@@ -156,7 +160,7 @@ class ApiClientService {
   void _seedLocalMirror() {
     if (_localUsers.isNotEmpty) return;
 
-    // Hash seed account password using BCrypt
+    // Genera el hash de la contraseña de las cuentas semilla usando BCrypt
     final defaultHash = secureStorage.hashPasswordWithBcrypt('EscomUdi2027!');
 
     final users = <UserModel>[
@@ -307,7 +311,8 @@ class ApiClientService {
     };
   }
 
-  /// Authenticates a user with email/boleta and BCrypt-verified password.
+  /// Autentica a un usuario validando [emailOrIdentifier] (correo o boleta/número de empleado)
+  /// y su contraseña [password] verificada con BCrypt. Si el backend no responde, recurre al espejo local.
   Future<({String token, UserModel user, SystemAlertModel alert})> login({
     required String emailOrIdentifier,
     required String password,
@@ -362,10 +367,10 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Network/offline fallback below.
+      // Respaldo por falla de red o modo offline más abajo.
     }
 
-    // Fallback local verification with real BCrypt check
+    // Verificación local de respaldo mediante comprobación real con BCrypt
     final q = emailOrIdentifier.trim().toLowerCase();
     UserModel? matched;
     for (final u in _localUsers.values) {
@@ -407,8 +412,9 @@ class ApiClientService {
     );
   }
 
-  /// Step 1 of Registration: Submits user data, stores BCrypt password hash,
-  /// and sends a 6-digit email verification code via Mailtrap.
+  /// Paso 1 del registro: envía los datos del usuario ([identifier], [fullName], [email],
+  /// [password], [role] y [phone] opcional), almacena el hash BCrypt y dispara un código de
+  /// verificación de 6 dígitos por correo vía Mailtrap.
   Future<({String email, bool requiresJefeApproval, String message})>
       requestRegistration({
     required String identifier,
@@ -468,7 +474,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback to local mirror registration below.
+      // Respaldo al registro en el espejo local más abajo.
     }
 
     final normalizedEmail = email.trim().toLowerCase();
@@ -527,7 +533,7 @@ class ApiClientService {
     );
   }
 
-  /// Step 2 of Registration: Validates the 6-digit verification code sent by email.
+  /// Paso 2 del registro: valida el código de verificación de 6 dígitos [code] enviado a [email].
   Future<
       ({
         bool pendingApproval,
@@ -582,7 +588,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback to local mirror verification below.
+      // Respaldo a la verificación en el espejo local más abajo.
     }
 
     UserModel? matched;
@@ -640,7 +646,7 @@ class ApiClientService {
     );
   }
 
-  /// Resends a fresh 6-digit verification code to an unverified email address.
+  /// Reenvía un nuevo código de verificación de 6 dígitos al correo aún no verificado [email].
   Future<String> resendVerificationCode(String email) async {
     final normalizedEmail = email.trim().toLowerCase();
     try {
@@ -667,7 +673,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     UserModel? matched;
@@ -697,7 +703,7 @@ class ApiClientService {
     return 'Se envió un nuevo código de verificación a $normalizedEmail.';
   }
 
-  /// Triggers a password recovery email via Mailtrap (RF1).
+  /// Dispara un correo de recuperación de contraseña vía Mailtrap para [email] (RF1).
   Future<void> requestPasswordReset(String email) async {
     final normalized = email.trim().toLowerCase();
     try {
@@ -731,7 +737,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback to local mirror below.
+      // Respaldo en el espejo local más abajo.
     }
 
     for (final u in _localUsers.values) {
@@ -752,7 +758,7 @@ class ApiClientService {
     );
   }
 
-  /// Validates the 6-digit reset code and updates the user's password (RF1).
+  /// Valida el código de restablecimiento de 6 dígitos [code] para [email] y actualiza la contraseña a [newPassword] (RF1).
   Future<String> confirmPasswordReset({
     required String email,
     required String code,
@@ -790,7 +796,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback to local mirror below.
+      // Respaldo en el espejo local más abajo.
     }
 
     UserModel? matched;
@@ -818,8 +824,8 @@ class ApiClientService {
     'WORKER_APPROVED',
   };
 
-  /// Fetches relevant email-backed notifications addressed to [userEmail],
-  /// excluding email verification and password reset emails.
+  /// Obtiene las notificaciones relevantes respaldadas por correo dirigidas a [userEmail],
+  /// excluyendo correos de verificación de cuenta y recuperación de contraseña.
   Future<List<UserPushNotification>> fetchRelevantNotifications({
     required String userEmail,
   }) async {
@@ -839,7 +845,7 @@ class ApiClientService {
             .toList();
       }
     } on Object {
-      // Fallback to local mirror logs below.
+      // Respaldo usando los registros locales de Mailtrap más abajo.
     }
 
     final normalized = userEmail.trim().toLowerCase();
@@ -879,7 +885,8 @@ class ApiClientService {
     return results;
   }
 
-  /// Updates the authenticated user's profile and optional BCrypt password (RF1).
+  /// Actualiza el perfil del usuario autenticado [userId] ([fullName], [phone], [avatarUrl])
+  /// y opcionalmente su contraseña BCrypt mediante [newPassword] (RF1).
   Future<UserModel> updateProfile({
     required String userId,
     required String fullName,
@@ -915,7 +922,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final current = _localUsers[userId];
@@ -940,7 +947,7 @@ class ApiClientService {
     return _withActiveCount(updated);
   }
 
-  /// Fetches the live `.env` configuration summary directly from the backend.
+  /// Obtiene el resumen de configuración `.env` cargado en vivo directamente desde el backend.
   Future<Map<String, dynamic>?> fetchBackendEnvStatus() async {
     try {
       final response = await _httpClient
@@ -955,12 +962,12 @@ class ApiClientService {
         return data['envLoaded'] as Map<String, dynamic>?;
       }
     } on Object {
-      // Backend unreachable.
+      // El backend no es accesible en este momento.
     }
     return null;
   }
 
-  /// Fetches the current global internet outage banner state.
+  /// Consulta el estado actual del aviso global de falla de internet.
   Future<SystemAlertModel> fetchSystemAlert() async {
     try {
       final response = await _httpClient
@@ -976,12 +983,13 @@ class ApiClientService {
         return _localAlert;
       }
     } on Object {
-      // Return local alert state.
+      // Devolver el estado de alerta almacenado localmente.
     }
     return _localAlert;
   }
 
-  /// Updates the global internet outage banner (`jefe_udi` only).
+  /// Actualiza el aviso global de falla de internet (exclusivo de `jefe_udi`) con [internetOutageActive],
+  /// [outageMessage] y el identificador del responsable [updatedByUserId].
   Future<SystemAlertModel> updateSystemAlert({
     required bool internetOutageActive,
     required String outageMessage,
@@ -1005,7 +1013,7 @@ class ApiClientService {
         return _localAlert;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     _localAlert = _localAlert.copyWith(
@@ -1019,7 +1027,7 @@ class ApiClientService {
     return _localAlert;
   }
 
-  /// Lists active UDI workers sorted by lowest active ticket count.
+  /// Lista los trabajadores activos de la UDI ordenados por menor cantidad de tickets asignados.
   Future<List<UserModel>> fetchWorkers() async {
     try {
       final response = await _httpClient
@@ -1038,7 +1046,7 @@ class ApiClientService {
         return list;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final workers = _localUsers.values
@@ -1056,7 +1064,7 @@ class ApiClientService {
     return workers;
   }
 
-  /// Lists `trabajador_udi` accounts that verified their email and await Jefe approval.
+  /// Lista las cuentas de `trabajador_udi` que ya verificaron su correo y esperan aprobación del Jefe.
   Future<List<UserModel>> fetchPendingWorkers() async {
     try {
       final response = await _httpClient
@@ -1074,7 +1082,7 @@ class ApiClientService {
             .toList();
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     return _localUsers.values
@@ -1088,7 +1096,7 @@ class ApiClientService {
         .toList();
   }
 
-  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  /// Aprueba la cuenta de un `trabajador_udi` verificado identificado por [userId] (acción de `jefe_udi`).
   Future<UserModel> approveWorker(String userId) async {
     try {
       final response = await _httpClient
@@ -1115,7 +1123,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localUsers[userId];
@@ -1141,7 +1149,7 @@ class ApiClientService {
     return _withActiveCount(approved);
   }
 
-  /// Rejects and removes an unapproved `trabajador_udi` request (`jefe_udi` action).
+  /// Rechaza y elimina una solicitud no aprobada de `trabajador_udi` identificada por [userId] (acción de `jefe_udi`).
   Future<void> rejectWorker(String userId) async {
     try {
       final response = await _httpClient
@@ -1166,7 +1174,7 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localUsers[userId];
@@ -1180,7 +1188,7 @@ class ApiClientService {
     _localVerificationCodes.remove(userId);
   }
 
-  /// Lists active Social Service students sorted by lowest active ticket count.
+  /// Lista los alumnos activos de Servicio Social ordenados por menor carga de tickets asignados.
   Future<List<UserModel>> fetchSocialServiceStudents() async {
     try {
       final response = await _httpClient
@@ -1199,7 +1207,7 @@ class ApiClientService {
         return list;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final students = _localUsers.values
@@ -1212,7 +1220,7 @@ class ApiClientService {
     return students;
   }
 
-  /// Fetches tickets visible to [currentUser] according to their role.
+  /// Obtiene los tickets visibles para [currentUser] según su rol en la UDI.
   Future<List<TicketModel>> fetchTickets({
     required UserModel currentUser,
   }) async {
@@ -1236,7 +1244,7 @@ class ApiClientService {
         return list;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final list = _localTickets.values.where((ticket) {
@@ -1256,8 +1264,8 @@ class ApiClientService {
     return list;
   }
 
-  /// Creates a new report in PostgreSQL and sends Mailtrap receipt emails to
-  /// the reporting Student and the Jefe de la UDI.
+  /// Crea un nuevo reporte en PostgreSQL a nombre de [creator] y envía correos de acuse
+  /// vía Mailtrap al alumno reportante y al Jefe de la UDI.
   Future<({TicketModel ticket, List<String> notifiedEmails})> createTicket({
     required UserModel creator,
     required TicketType type,
@@ -1309,10 +1317,10 @@ class ApiClientService {
         rethrow;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
-    // Check active duplicate in local mirror for mal_funcionamiento
+    // Verifica duplicados activos en el espejo local para reportes de mal_funcionamiento
     if (type == TicketType.malFuncionamiento &&
         laboratory != null &&
         laboratory.trim().isNotEmpty &&
@@ -1331,7 +1339,7 @@ class ApiClientService {
       }
     }
 
-    // Check idempotency if synced from offline queue
+    // Verifica idempotencia si el reporte proviene de la cola de sincronización offline
     if (clientTempId != null && clientTempId.isNotEmpty) {
       for (final existing in _localTickets.values) {
         if (existing.clientTempId == clientTempId) {
@@ -1388,7 +1396,8 @@ class ApiClientService {
     return (ticket: ticket, notifiedEmails: recipients);
   }
 
-  /// Synchronizes a batch of offline reports saved in local SQLite (`pending_reports`).
+  /// Sincroniza un lote de reportes sin conexión [pendingReports] creados por [creator]
+  /// que estaban guardados en SQLite local (`pending_reports`).
   Future<List<TicketModel>> syncOfflineReports({
     required UserModel creator,
     required List<PendingReportModel> pendingReports,
@@ -1411,7 +1420,8 @@ class ApiClientService {
     return synced;
   }
 
-  /// Updates an existing ticket's details (RF2 CRUD Update).
+  /// Actualiza los detalles ([title], [description], [laboratory], [equipmentCode],
+  /// [problemPhotoBase64]) de un ticket existente identificado por [ticketId] (RF2 CRUD Update).
   Future<TicketModel> updateTicket({
     required String ticketId,
     required String title,
@@ -1443,7 +1453,7 @@ class ApiClientService {
         return updated;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localTickets[ticketId];
@@ -1462,7 +1472,7 @@ class ApiClientService {
     return updated;
   }
 
-  /// Deletes a ticket after user confirmation (RF2 CRUD Delete).
+  /// Elimina un ticket identificado por [ticketId] tras la confirmación del usuario (RF2 CRUD Delete).
   Future<void> deleteTicket(String ticketId) async {
     try {
       await _httpClient
@@ -1472,12 +1482,12 @@ class ApiClientService {
           )
           .timeout(const Duration(milliseconds: 1200));
     } on Object {
-      // Proceed to remove from local mirror.
+      // Continuar para eliminarlo también del espejo local.
     }
     _localTickets.remove(ticketId);
   }
 
-  /// Manually assigns a ticket to a specific UDI worker (`jefe_udi` action).
+  /// Asigna manualmente el ticket [ticketId] a un trabajador específico [workerId] de la UDI (acción de `jefe_udi`).
   Future<TicketModel> assignTicketToWorker({
     required String ticketId,
     required String workerId,
@@ -1499,7 +1509,7 @@ class ApiClientService {
         return ticket;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final ticket = _localTickets[ticketId];
@@ -1521,8 +1531,8 @@ class ApiClientService {
     return updated;
   }
 
-  /// Button "Mandar a elemento": Auto-assigns a single ticket to the UDI worker
-  /// with the lowest active ticket workload (Round-Robin tie-breaker).
+  /// Botón "Mandar a elemento": asigna automáticamente el ticket [ticketId] al trabajador
+  /// de la UDI con menor carga activa de reportes (con desempate Round-Robin).
   Future<TicketModel> autoAssignTicket(String ticketId) async {
     try {
       final response = await _httpClient
@@ -1540,7 +1550,7 @@ class ApiClientService {
         return ticket;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final workers = await fetchWorkers();
@@ -1562,9 +1572,8 @@ class ApiClientService {
     );
   }
 
-  /// Button "Mandar todos los pendientes a los elementos": Automatically
-  /// distributes all unassigned open tickets across UDI workers balanced by
-  /// lowest workload.
+  /// Botón "Mandar todos los pendientes a los elementos": distribuye automáticamente todos los
+  /// tickets abiertos sin asignar entre los trabajadores de la UDI equilibrando la carga activa.
   Future<List<TicketModel>> autoAssignAllPendingTickets() async {
     try {
       final response = await _httpClient
@@ -1586,7 +1595,7 @@ class ApiClientService {
         return assigned;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final unassigned = _localTickets.values
@@ -1603,7 +1612,8 @@ class ApiClientService {
     return updated;
   }
 
-  /// Assigns a ticket to a Social Service student (`trabajador_udi` or `jefe_udi`).
+  /// Asigna el ticket [ticketId] a un alumno de Servicio Social [socialServiceUserId]
+  /// (acción permitida para `trabajador_udi` o `jefe_udi`).
   Future<TicketModel> assignTicketToSocialService({
     required String ticketId,
     required String socialServiceUserId,
@@ -1629,7 +1639,7 @@ class ApiClientService {
         return ticket;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final ticket = _localTickets[ticketId];
@@ -1649,11 +1659,11 @@ class ApiClientService {
     return updated;
   }
 
-  /// Closes a ticket with a mandatory photo of the finished work, sending
-  /// Mailtrap emails to:
-  /// 1. The person who closed the ticket (`closer.email`)
-  /// 2. The Jefe de la UDI (`AppEnv.jefeUdiEmail`)
-  /// 3. The Student who reported it (`ticket.createdByEmail`)
+  /// Cierra el ticket [ticketId] exigiendo la fotografía obligatoria del trabajo terminado
+  /// ([resolutionPhotoBase64]) y notas opcionales ([resolutionNotes]), enviando correos vía Mailtrap a:
+  /// 1. Quien cerró el ticket ([closer.email])
+  /// 2. El Jefe de la UDI (`AppEnv.jefeUdiEmail`)
+  /// 3. El alumno que levantó el reporte (`ticket.createdByEmail`)
   Future<({TicketModel ticket, List<String> notifiedEmails})> closeTicket({
     required String ticketId,
     required UserModel closer,
@@ -1694,7 +1704,7 @@ class ApiClientService {
         return (ticket: ticket, notifiedEmails: notified);
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localTickets[ticketId];
@@ -1766,7 +1776,7 @@ class ApiClientService {
     return user.copyWith(activeAssignedTickets: activeCount);
   }
 
-  /// Deletes the authenticated user's profile permanently (`alumno` action).
+  /// Elimina de forma permanente el perfil del usuario autenticado [userId] (acción de `alumno` o personal no jefe).
   Future<void> deleteOwnProfile(String userId) async {
     final local = _localUsers[userId];
     if (local?.role == UserRole.jefeUdi) {
@@ -1792,14 +1802,14 @@ class ApiClientService {
     } on _BackendClientError catch (e) {
       throw Exception(e.message);
     } on Object {
-      // Remove from local mirror as well.
+      // Eliminar también del espejo local en memoria.
     }
     _localUsers.remove(userId);
     _localPasswordHashes.remove(userId);
     _localVerificationCodes.remove(userId);
   }
 
-  /// Checks whether an active (non-closed) report already exists for [laboratory] + [equipmentCode].
+  /// Verifica si ya existe un reporte activo (no cerrado) para la combinación [laboratory] + [equipmentCode].
   Future<TicketModel?> checkActiveDuplicateTicket({
     required String laboratory,
     required String equipmentCode,
@@ -1827,7 +1837,7 @@ class ApiClientService {
         return null;
       }
     } on Object {
-      // Fallback to local mirror below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final normLab = lab.toLowerCase();
@@ -1842,7 +1852,7 @@ class ApiClientService {
     return null;
   }
 
-  /// Lists all students (`alumno` and `servicio_social`) with optional name search.
+  /// Lista todos los alumnos (`alumno` y `servicio_social`) con filtro opcional por [searchQuery].
   Future<List<UserModel>> fetchStudentsAndSocialService({
     String? searchQuery,
   }) async {
@@ -1864,7 +1874,7 @@ class ApiClientService {
             .toList();
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final q = searchQuery?.trim().toLowerCase() ?? '';
@@ -1885,7 +1895,7 @@ class ApiClientService {
         .toList();
   }
 
-  /// Changes a user's role between `alumno` and `servicio_social` (`jefe_udi` action).
+  /// Cambia el rol del usuario [targetUserId] entre `alumno` y `servicio_social` (`newRole`, acción de `jefe_udi`).
   Future<UserModel> changeUserRole({
     required String targetUserId,
     required UserRole newRole,
@@ -1907,7 +1917,7 @@ class ApiClientService {
         return updated;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localUsers[targetUserId];
@@ -1924,7 +1934,8 @@ class ApiClientService {
     return _withActiveCount(updated);
   }
 
-  /// Requests help from other UDI personnel on an assigned ticket (`servicio_social` action).
+  /// Solicita ayuda a otro personal de la UDI sobre un ticket asignado [ticketId]
+  /// por parte de [requester] con las observaciones [notes] (acción de `servicio_social`).
   Future<TicketModel> requestHelpOnTicket({
     required String ticketId,
     required UserModel requester,
@@ -1947,7 +1958,7 @@ class ApiClientService {
         return updated;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final existing = _localTickets[ticketId];
@@ -1965,7 +1976,8 @@ class ApiClientService {
     return updated;
   }
 
-  /// Selects or changes which single UDI worker is authorized to register social service hours (`jefe_udi` action).
+  /// Selecciona o cambia el único trabajador de la UDI [worker] autorizado por [updatedByUserId]
+  /// para registrar horas de servicio social (acción de `jefe_udi`).
   Future<SystemAlertModel> setDesignatedHoursWorker({
     required UserModel worker,
     required String updatedByUserId,
@@ -1989,7 +2001,7 @@ class ApiClientService {
         }
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     _localAlert = _localAlert.copyWith(
@@ -2001,7 +2013,8 @@ class ApiClientService {
     return _localAlert;
   }
 
-  /// Fetches social service hours and the summary table of all social service students.
+  /// Obtiene los registros de horas de servicio social (opcionalmente filtrados por [studentId])
+  /// y la tabla resumen de todos los alumnos de servicio social.
   Future<
       ({
         List<SocialServiceHourModel> hours,
@@ -2044,7 +2057,7 @@ class ApiClientService {
         );
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final filtered = (studentId != null && studentId.isNotEmpty)
@@ -2090,8 +2103,8 @@ class ApiClientService {
     return double.parse(sum.toStringAsFixed(2));
   }
 
-  /// Registers social service hours from [checkIn] and [checkOut] timestamps.
-  /// Dispatches Mailtrap completion emails if the student reaches 480 hours.
+  /// Registra horas de servicio social para [student] por parte de [recorder] a partir de las marcas
+  /// [checkIn] y [checkOut] (y [activityDescription] opcional). Envía correos vía Mailtrap si el alumno alcanza las 480 horas.
   Future<
       ({
         SocialServiceHourModel record,
@@ -2106,7 +2119,7 @@ class ApiClientService {
   }) async {
     if (recorder.role != UserRole.jefeUdi &&
         recorder.id != _localAlert.designatedHoursWorkerId) {
-      // Still allow backend check first in case _localAlert was stale
+      // Permitir primero la validación del backend por si _localAlert estuviera desactualizado.
     }
 
     try {
@@ -2153,7 +2166,7 @@ class ApiClientService {
         rethrow;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     if (recorder.role != UserRole.jefeUdi &&
@@ -2201,7 +2214,8 @@ class ApiClientService {
     );
   }
 
-  /// Edits an existing social service hour record (`checkIn` & `checkOut` recalculated).
+  /// Edita un registro existente de horas de servicio social ([recordId]) recalculando las horas
+  /// entre [checkIn] y [checkOut] por parte de [actor].
   Future<
       ({
         SocialServiceHourModel record,
@@ -2245,7 +2259,7 @@ class ApiClientService {
         );
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     if (actor.role != UserRole.jefeUdi &&
@@ -2299,7 +2313,7 @@ class ApiClientService {
     );
   }
 
-  /// Deletes a social service hour record (`jefe_udi` or designated worker).
+  /// Elimina un registro de horas de servicio social ([recordId]) por parte de [actor] (`jefe_udi` o trabajador designado).
   Future<void> deleteSocialServiceHours({
     required String recordId,
     required UserModel actor,
@@ -2317,7 +2331,7 @@ class ApiClientService {
         return;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     if (actor.role != UserRole.jefeUdi &&
@@ -2329,7 +2343,7 @@ class ApiClientService {
     _localHours.removeWhere((h) => h.id == recordId);
   }
 
-  /// Fetches dichotomous occupancy (12 labs x 9 ESCOM hour slots) for [recordDate] (`YYYY-MM-DD`).
+  /// Obtiene la ocupación dicotómica (12 laboratorios x 9 bloques de Hora ESCOM) para [recordDate] (`YYYY-MM-DD`).
   Future<List<LaboratorySlotOccupancyModel>> fetchLaboratoryOccupancyForDate(
     String recordDate,
   ) async {
@@ -2355,7 +2369,7 @@ class ApiClientService {
         return list;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final now = DateTime.now();
@@ -2380,7 +2394,8 @@ class ApiClientService {
     return slots;
   }
 
-  /// Sets dichotomous occupancy (`isOccupied`: true/false) for a lab & ESCOM hour slot.
+  /// Establece la ocupación dicotómica (`isOccupied`: true/false) para el laboratorio [labCode],
+  /// fecha [recordDate] y bloque [hourSlot], registrando a [updatedByName].
   Future<LaboratorySlotOccupancyModel> setLaboratorySlotOccupancy({
     required String labCode,
     required String recordDate,
@@ -2412,7 +2427,7 @@ class ApiClientService {
         return slot;
       }
     } on Object {
-      // Fallback below.
+      // Respaldo en el espejo local más abajo.
     }
 
     final labName = EscomCatalog.laboratories[labCode] ?? labCode;

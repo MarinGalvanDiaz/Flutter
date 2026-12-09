@@ -10,10 +10,11 @@ import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 import 'close_ticket_modal.dart';
 
-/// Pocket UDI Ticket Detail screen matching Figma Frames `04 · Detalle del ticket`
-/// and `20 · Detalle · Servicio social` (RF2 CRUD Read/Update/Delete + Closure/Help).
+/// Pantalla de detalle del ticket en Pocket UDI (Frames `04 · Detalle del ticket`
+/// y `20 · Detalle · Servicio social`) con operaciones CRUD (RF2), evidencias
+/// fotográficas, línea de seguimiento y acciones por rol (cierre o solicitud de apoyo).
 class TicketDetailView extends StatelessWidget {
-  /// Creates a [TicketDetailView].
+  /// Crea una instancia de [TicketDetailView].
   const TicketDetailView({
     super.key,
     required this.ticketId,
@@ -27,6 +28,7 @@ class TicketDetailView extends StatelessWidget {
   final TicketsViewModel ticketsViewModel;
   final HardwarePhotoService photoService;
 
+  // Busca el ticket actualizado en el ViewModel para reflejar cualquier cambio en tiempo real.
   TicketModel? _findCurrentTicket() {
     for (final t in ticketsViewModel.allTickets) {
       if (t.id == ticketId) return t;
@@ -34,6 +36,7 @@ class TicketDetailView extends StatelessWidget {
     return null;
   }
 
+  // Formatea la fecha de creación mostrando "Creado hoy" cuando corresponde al día actual.
   String _formatCreatedAt(DateTime dt) {
     final local = dt.toLocal();
     final now = DateTime.now();
@@ -46,6 +49,7 @@ class TicketDetailView extends StatelessWidget {
     return 'Creado ${DateFormat('dd/MM/yyyy').format(local)}, $timeStr';
   }
 
+  // Muestra el diálogo modal para editar título, descripción y datos del equipo afectado.
   Future<void> _showEditDialog(
     BuildContext context,
     TicketModel ticket,
@@ -122,6 +126,7 @@ class TicketDetailView extends StatelessWidget {
     }
   }
 
+  // Solicita confirmación antes de eliminar permanentemente el ticket y regresar a la lista.
   Future<void> _confirmAndDelete(
     BuildContext context,
     TicketModel ticket,
@@ -159,6 +164,7 @@ class TicketDetailView extends StatelessWidget {
     }
   }
 
+  // Abre la hoja inferior para cerrar el ticket adjuntando fotografía obligatoria.
   Future<void> _openCloseTicketModal(
     BuildContext context,
     TicketModel ticket,
@@ -176,6 +182,7 @@ class TicketDetailView extends StatelessWidget {
     );
   }
 
+  // Muestra la hoja modal para que servicio social solicite colaboración técnica al personal UDI.
   Future<void> _openSupportRequestSheet(
     BuildContext context,
     TicketModel ticket,
@@ -356,6 +363,7 @@ class TicketDetailView extends StatelessWidget {
         }
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        // Solo la jefatura o el autor de un ticket aún abierto pueden editarlo o eliminarlo.
         final canEditOrDelete = currentUser.role == UserRole.jefeUdi ||
             (ticket.createdById == currentUser.id && !ticket.status.isClosed);
         final folioDisplay =
@@ -433,7 +441,7 @@ class TicketDetailView extends StatelessWidget {
                             : null,
                       ),
 
-                      // Status & Priority pills + Mascot matching 04 · Detalle del ticket
+                      // Píldoras de estado y prioridad junto a la mascota UDI (Frame 04 · Detalle del ticket).
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
@@ -491,7 +499,7 @@ class TicketDetailView extends StatelessWidget {
                       ),
                       const SizedBox(height: 18),
 
-                      // White rounded-[18px] report card
+                      // Tarjeta principal del reporte con ubicación, descripción, autor y nota de apoyo solicitado.
                       Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -556,7 +564,7 @@ class TicketDetailView extends StatelessWidget {
                       ),
                       const SizedBox(height: 22),
 
-                      // Problem Evidence section matching Figma 04 · Detalle del ticket
+                      // Sección de evidencia fotográfica del problema (Frame 04 · Detalle del ticket).
                       if (ticket.problemPhotoBase64 != null &&
                           ticket.problemPhotoBase64!.isNotEmpty) ...<Widget>[
                         Text(
@@ -597,7 +605,7 @@ class TicketDetailView extends StatelessWidget {
                         const SizedBox(height: 22),
                       ],
 
-                      // Seguimiento timeline section
+                      // Línea de seguimiento con el estado actual y los responsables asignados.
                       Text(
                         'Seguimiento',
                         style: TextStyle(
@@ -651,7 +659,7 @@ class TicketDetailView extends StatelessWidget {
                       ),
                       const SizedBox(height: 24),
 
-                      // Role Action CTAs
+                      // Acciones operativas según el rol cuando el ticket está abierto y sincronizado.
                       if (!ticket.status.isClosed &&
                           !ticket.isPendingOfflineSync) ...<Widget>[
                         if (currentUser.role == UserRole.jefeUdi) ...<Widget>[
@@ -700,6 +708,7 @@ class TicketDetailView extends StatelessWidget {
   }
 }
 
+// Tarjeta reutilizable para mostrar el archivo de evidencia y la vista previa de la imagen decodificada.
 class _EvidenceFileCard extends StatelessWidget {
   const _EvidenceFileCard({
     required this.fileName,

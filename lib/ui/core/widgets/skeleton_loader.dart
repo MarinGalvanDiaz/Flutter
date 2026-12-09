@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Lightweight 60fps skeleton placeholder shown while tickets load (RNF1).
+/// Marcador de posición tipo esqueleto ligero a 60 fps mostrado mientras cargan los tickets (RNF1).
 class SkeletonLoader extends StatelessWidget {
-  /// Creates a [SkeletonLoader] with [itemCount] placeholder cards.
+  /// Crea un [SkeletonLoader] con [itemCount] tarjetas de carga simuladas.
   const SkeletonLoader({super.key, this.itemCount = 3});
 
+  /// Cantidad de tarjetas de esqueleto que se renderizan en la lista.
   final int itemCount;
 
   @override
@@ -42,6 +43,7 @@ class SkeletonLoader extends StatelessWidget {
     );
   }
 
+  /// Construye una barra rectangular redondeada para simular una línea de texto o insignia.
   Widget _bar({required double width, required double height}) {
     return Container(
       width: width,

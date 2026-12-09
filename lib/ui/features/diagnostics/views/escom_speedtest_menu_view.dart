@@ -7,10 +7,10 @@ import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 
-/// Pocket UDI embedded ESCOM Speedtest (`https://udi.escom.ipn.mx/speedtest`)
-/// accessible to Jefe UDI, Trabajadores UDI, and Servicio Social.
+/// Vista embebida del Speedtest institucional de ESCOM (`https://udi.escom.ipn.mx/speedtest`),
+/// accesible exclusivamente para Jefe de la UDI, Trabajadores UDI y Servicio Social.
 class EscomSpeedtestMenuView extends StatefulWidget {
-  /// Creates an [EscomSpeedtestMenuView].
+  /// Crea una instancia de [EscomSpeedtestMenuView].
   const EscomSpeedtestMenuView({
     super.key,
     required this.currentUser,
@@ -36,6 +36,7 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
     _initializeWebView();
   }
 
+  // Inicializa el WebView en plataformas nativas; en Web o ante error de soporte habilita el aviso de respaldo.
   void _initializeWebView() {
     if (kIsWeb) {
       _webViewSupported = false;
@@ -72,6 +73,7 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
     }
   }
 
+  // Reinicia el progreso y error previo para recargar la URL del servidor Speedtest ESCOM.
   void _reloadSpeedtest() {
     setState(() {
       _webErrorDescription = null;
@@ -82,6 +84,7 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
 
   @override
   Widget build(BuildContext context) {
+    // Restringe la herramienta de diagnóstico de red a personal operativo y servicio social.
     if (widget.currentUser.role == UserRole.alumno) {
       return const Center(
         child: Padding(
@@ -153,6 +156,7 @@ class _EscomSpeedtestMenuViewState extends State<EscomSpeedtestMenuView> {
     );
   }
 
+  // Construye la vista de respaldo cuando WebView no está soportado o falla la conexión al servidor interno.
   Widget _buildFallbackNotice(String message) {
     return Container(
       color: Colors.white,

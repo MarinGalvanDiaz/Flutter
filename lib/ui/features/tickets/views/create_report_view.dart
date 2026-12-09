@@ -10,7 +10,7 @@ import '../../../core/widgets/internet_outage_banner.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Equipment target types inside each of the 12 ESCOM laboratories.
+/// Tipos de equipo o recurso reportables dentro de cada uno de los 12 laboratorios de la ESCOM.
 enum LabTargetKind {
   pc('PC', 'PC (1 - 37)', Icons.computer_rounded),
   proyector('Proyector', 'Proyector', Icons.videocam_outlined),
@@ -23,11 +23,12 @@ enum LabTargetKind {
   final IconData icon;
 }
 
-/// Pocket UDI ticket creation screen matching Figma Frame `05 · Crear ticket`,
-/// preserving 12 ESCOM laboratories, 37 PCs / Proyector / A/C, live duplicate
-/// detection, offline SQLite fallback, and mandatory photo evidence.
+/// Pantalla de creación de reportes en Pocket UDI (Frame `05 · Crear ticket`).
+/// Conserva la selección de los 12 laboratorios de ESCOM, 37 PCs / Proyector / A/C,
+/// detección en tiempo real de reportes duplicados activos, respaldo offline en SQLite
+/// y captura obligatoria de evidencia fotográfica.
 class CreateReportView extends StatefulWidget {
-  /// Creates a [CreateReportView].
+  /// Crea una instancia de [CreateReportView].
   const CreateReportView({
     super.key,
     required this.currentUser,
@@ -68,6 +69,7 @@ class _CreateReportViewState extends State<CreateReportView> {
   String? _problemPhotoBase64;
   String? _photoValidationError;
 
+  // Resuelve el código estandarizado del equipo seleccionado (PC-XX, Proyector o A/C).
   String get _resolvedEquipmentCode {
     switch (_selectedTargetKind) {
       case LabTargetKind.pc:
@@ -93,6 +95,8 @@ class _CreateReportViewState extends State<CreateReportView> {
     super.dispose();
   }
 
+  // Verifica si ya existe un reporte activo para el laboratorio y equipo seleccionados;
+  // descarta resultados obsoletos si el usuario cambió de selección durante la consulta.
   Future<void> _checkDuplicateSelection() async {
     if (_selectedType != TicketType.malFuncionamiento) {
       if (mounted) {
@@ -122,6 +126,7 @@ class _CreateReportViewState extends State<CreateReportView> {
     }
   }
 
+  // Obtiene la fotografía obligatoria del problema desde cámara o galería.
   Future<void> _pickPhoto(bool fromCamera) async {
     final encoded = fromCamera
         ? await widget.photoService.captureFromCamera()
@@ -134,6 +139,7 @@ class _CreateReportViewState extends State<CreateReportView> {
     }
   }
 
+  // Valida campos, confirma ausencia de duplicado activo y exige foto antes de enviar o guardar en SQLite.
   Future<void> _submitReport() async {
     if (_selectedType == TicketType.malFuncionamiento) {
       if (!_formKey.currentState!.validate()) return;
@@ -199,6 +205,7 @@ class _CreateReportViewState extends State<CreateReportView> {
     }
   }
 
+  // Etiqueta superior uniforme para cada campo del formulario.
   Widget _fieldLabel(String label) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
@@ -241,7 +248,7 @@ class _CreateReportViewState extends State<CreateReportView> {
                   onBack: effectiveBack,
                 ),
 
-                // Pill + UDI Mascot row matching Figma 05 · Crear ticket
+                // Fila con insignia de estado (en línea o SQLite offline) y mascota UDI (Frame 05 · Crear ticket).
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
@@ -270,7 +277,7 @@ class _CreateReportViewState extends State<CreateReportView> {
                   alert: widget.ticketsViewModel.systemAlert,
                 ),
 
-                // 1. Tipo de problema
+                // 1. Selector de tipo de problema (equipo de laboratorio o cuenta institucional).
                 _fieldLabel('Tipo de problema'),
                 DropdownButtonFormField<TicketType>(
                   key: ValueKey<TicketType>(_selectedType),
@@ -306,7 +313,7 @@ class _CreateReportViewState extends State<CreateReportView> {
 
                 const SizedBox(height: 18),
 
-                // Dashed Photo Upload Box matching Figma 05 · Crear ticket
+                // Caja punteada para adjuntar fotografía obligatoria (Frame 05 · Crear ticket).
                 PocketDashedPhotoBox(
                   title: 'Añadir foto obligatoria',
                   subtitle: 'Cámara o galería · JPG, PNG',
@@ -427,6 +434,7 @@ class _CreateReportViewState extends State<CreateReportView> {
     );
   }
 
+  // Construye los selectores de laboratorio, tipo de equipo, alerta de duplicado, título y descripción.
   Widget _buildLabEquipmentFields() {
     final dup = _duplicateActiveTicket;
 
@@ -569,6 +577,7 @@ class _CreateReportViewState extends State<CreateReportView> {
     );
   }
 
+  // Construye la tarjeta de resumen precargada para solicitudes de recuperación de correo institucional.
   Widget _buildInstitutionalEmailSummary() {
     return Container(
       padding: const EdgeInsets.all(18),

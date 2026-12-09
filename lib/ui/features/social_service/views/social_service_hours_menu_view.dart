@@ -7,11 +7,11 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Pocket UDI Social Service Hours module matching:
-/// - Figma Frame `13 · Registrar horas` for Jefe de la UDI & Designated UDI Worker
-/// - Figma Frame `16 · Mis horas` for Social Service Students (`servicio_social`)
+/// Módulo de horas de servicio social en Pocket UDI:
+/// - Frame `13 · Registrar horas` para Jefe de la UDI y Trabajador UDI designado
+/// - Frame `16 · Mis horas` para alumnos de servicio social (`servicio_social`)
 class SocialServiceHoursMenuView extends StatefulWidget {
-  /// Creates a [SocialServiceHoursMenuView].
+  /// Crea una instancia de [SocialServiceHoursMenuView].
   const SocialServiceHoursMenuView({
     super.key,
     required this.currentUser,
@@ -48,9 +48,11 @@ class _SocialServiceHoursMenuViewState
     super.dispose();
   }
 
+  // Combina una fecha calendario con una hora del día en un único objeto DateTime.
   DateTime _compose(DateTime d, TimeOfDay t) =>
       DateTime(d.year, d.month, d.day, t.hour, t.minute);
 
+  // Abre la pantalla de detalle del alumno para consultar, agregar, editar o eliminar jornadas individuales.
   void _openStudentDetail(UserModel student) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -63,6 +65,7 @@ class _SocialServiceHoursMenuViewState
     );
   }
 
+  // Formatea la cantidad de horas omitiendo decimales cuando corresponde a un entero exacto.
   String _formatHoursCompact(double h) {
     if ((h - h.roundToDouble()).abs() < 0.01) {
       return '${h.round()} h';
@@ -75,6 +78,7 @@ class _SocialServiceHoursMenuViewState
     return ListenableBuilder(
       listenable: widget.ticketsViewModel,
       builder: (context, _) {
+        // Si el usuario pertenece a servicio social, muestra únicamente su historial personal de horas.
         if (widget.currentUser.role == UserRole.servicioSocial) {
           return _buildOwnStudentHoursView(context);
         }
@@ -85,6 +89,7 @@ class _SocialServiceHoursMenuViewState
             widget.ticketsViewModel.systemAlert.designatedHoursWorkerName ??
                 'Sin asignar';
 
+        // Restringe el registro de horas únicamente a la jefatura y al trabajador designado.
         if (!canManage) {
           return ListView(
             padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
@@ -134,7 +139,8 @@ class _SocialServiceHoursMenuViewState
     );
   }
 
-  /// Figma Frame `13 · Registrar horas` + full directory & designated worker control.
+  /// Construye la vista administrativa `13 · Registrar horas` con captura rápida,
+  /// designación de trabajador responsable y directorio de alumnos.
   Widget _buildManagerRegisterHoursView(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final ssStudents = widget.ticketsViewModel.socialServiceStudents;
@@ -208,7 +214,7 @@ class _SocialServiceHoursMenuViewState
         ),
         const SizedBox(height: 16),
 
-        // Inline Quick Registration Form matching Figma Frame 13 · Registrar horas
+        // Formulario rápido en línea correspondiente al Frame 13 · Registrar horas.
         if (ssStudents.isNotEmpty && chosenStudent != null) ...<Widget>[
           fieldLabel('Alumno de servicio social'),
           DropdownButtonFormField<String>(
@@ -298,7 +304,7 @@ class _SocialServiceHoursMenuViewState
           ),
           const SizedBox(height: 18),
 
-          // "Total de la jornada" soft-blue card matching Figma Frame 13
+          // Tarjeta de resumen "Total de la jornada" (azul suave si es válida o alerta si la salida es anterior a la entrada).
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             decoration: BoxDecoration(
@@ -374,7 +380,7 @@ class _SocialServiceHoursMenuViewState
           const SizedBox(height: 26),
         ],
 
-        // Jefe UDI selector for who registers hours
+        // Selector exclusivo de la jefatura UDI para designar al trabajador responsable de registrar horas.
         if (widget.currentUser.role == UserRole.jefeUdi &&
             workers.isNotEmpty) ...<Widget>[
           Container(
@@ -434,7 +440,7 @@ class _SocialServiceHoursMenuViewState
           const SizedBox(height: 20),
         ],
 
-        // Directory of Social Service Students (tap any student to inspect/edit/delete shifts)
+        // Directorio de alumnos de servicio social (al tocar un registro se abre su historial editable).
         Text(
           'Avance de alumnos (toca para editar)',
           style: TextStyle(
@@ -541,7 +547,7 @@ class _SocialServiceHoursMenuViewState
     );
   }
 
-  /// Figma Frame `16 · Mis horas` for Social Service Student.
+  /// Construye la vista `16 · Mis horas` para el alumno de servicio social con avance hacia 480 h y jornadas registradas.
   Widget _buildOwnStudentHoursView(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hours = widget.ticketsViewModel.socialServiceHours;
@@ -572,7 +578,7 @@ class _SocialServiceHoursMenuViewState
           onBack: widget.onBack,
         ),
 
-        // Deep Navy Progress Card + Mascot matching Figma 16 · Mis horas
+        // Tarjeta de progreso en azul marino con mascota UDI correspondiente al Frame 16 · Mis horas.
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
@@ -773,6 +779,7 @@ class _SocialServiceHoursMenuViewState
   }
 }
 
+// Campo interactivo con estilo de entrada de formulario para abrir selectores de fecha u hora.
 class _TappableFieldBox extends StatelessWidget {
   const _TappableFieldBox({
     required this.text,
@@ -814,10 +821,10 @@ class _TappableFieldBox extends StatelessWidget {
   }
 }
 
-/// Detail screen opened when clicking a Social Service student to add, edit,
-/// or delete individual shift records.
+/// Pantalla de detalle que se abre al seleccionar un alumno de servicio social
+/// para agregar, editar o eliminar registros individuales de jornada.
 class StudentHoursDetailScreen extends StatelessWidget {
-  /// Creates a [StudentHoursDetailScreen].
+  /// Crea una instancia de [StudentHoursDetailScreen].
   const StudentHoursDetailScreen({
     super.key,
     required this.student,
@@ -829,6 +836,7 @@ class StudentHoursDetailScreen extends StatelessWidget {
   final UserModel actor;
   final TicketsViewModel ticketsViewModel;
 
+  // Muestra la hoja modal para registrar una jornada nueva o editar una existente, validando un rango horario válido.
   Future<void> _showAddOrEditDialog(
     BuildContext context, {
     SocialServiceHourModel? existing,
@@ -1020,6 +1028,7 @@ class StudentHoursDetailScreen extends StatelessWidget {
     );
   }
 
+  // Solicita confirmación antes de eliminar de forma permanente una jornada registrada.
   Future<void> _confirmDelete(
     BuildContext context,
     SocialServiceHourModel entry,

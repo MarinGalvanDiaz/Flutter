@@ -10,11 +10,12 @@ import '../services/connectivity_sync_service.dart';
 import '../services/local_database_service.dart';
 import '../services/local_notification_service.dart';
 
-/// Single source of truth for UDI ESCOM tickets, SQLite offline persistence,
-/// automatic background synchronization, Mailtrap notifications, and the
-/// Global Internet Outage Alert banner.
+/// Única fuente de verdad para los tickets de la UDI ESCOM, la persistencia offline en SQLite,
+/// la sincronización automática en segundo plano, los avisos vía Mailtrap, el control
+/// de horas de servicio social, la ocupación de laboratorios y la alerta global de red.
 class TicketRepository {
-  /// Creates a [TicketRepository].
+  /// Crea una instancia de [TicketRepository] coordinando [apiClient], [localDatabase],
+  /// [connectivityService] y [notificationService].
   TicketRepository({
     required this.apiClient,
     required this.localDatabase,
@@ -27,15 +28,16 @@ class TicketRepository {
   final ConnectivitySyncService connectivityService;
   final LocalNotificationService notificationService;
 
-  /// Returns the history of Mailtrap emails sent during the session.
+  /// Devuelve el historial de correos registrados en Mailtrap durante la sesión actual.
   List<MailtrapDispatchSummary> get mailtrapLogs => apiClient.mailtrapLogs;
 
-  /// Fetches the current Global Internet Outage Alert state.
+  /// Consulta el estado actual de la alerta global de falla en el servicio de internet.
   Future<SystemAlertModel> getSystemAlert() async {
     return apiClient.fetchSystemAlert();
   }
 
-  /// Toggles the Global Internet Outage Alert (`jefe_udi` action).
+  /// Activa o desactiva la alerta global de falla de internet (acción exclusiva de `jefe_udi`).
+  /// Si [active] es `true`, dispara también una notificación local inmediata con [message].
   Future<SystemAlertModel> setInternetOutageAlert({
     required bool active,
     required String message,
@@ -57,8 +59,9 @@ class TicketRepository {
     return updated;
   }
 
-  /// Fetches tickets for [currentUser], merging any unsynced offline reports
-  /// stored in local SQLite (`pending_reports`) and updating the local cache.
+  /// Obtiene los tickets visibles para [currentUser], combinando cualquier reporte
+  /// pendiente de sincronizar almacenado en SQLite (`pending_reports`) y actualizando
+  /// la caché local cuando hay conexión a internet.
   Future<List<TicketModel>> getTicketsForUser(UserModel currentUser) async {
     final pendingReports = await localDatabase.getPendingOfflineReports();
     final userPendingPreviews = pendingReports
@@ -100,17 +103,17 @@ class TicketRepository {
     }
   }
 
-  /// Returns all pending offline reports stored in local SQLite.
+  /// Devuelve todos los reportes pendientes de sincronización guardados en SQLite local.
   Future<List<PendingReportModel>> getPendingOfflineReports() {
     return localDatabase.getPendingOfflineReports();
   }
 
-  /// Creates a new report (`mal_funcionamiento` or `perdida_correo`).
+  /// Crea un nuevo reporte (`mal_funcionamiento` o `perdida_correo`) a nombre de [creator].
   ///
-  /// - If **online**: Uploads directly to PostgreSQL and sends Mailtrap receipt
-  ///   emails to the reporting Student and the Jefe de la UDI.
-  /// - If **offline**: Saves locally in SQLite (`pending_reports`) so it is
-  ///   automatically uploaded as soon as internet connectivity is restored.
+  /// - **Con conexión**: lo sube directamente a PostgreSQL y envía correos de acuse
+  ///   vía Mailtrap al alumno reportante y al Jefe de la UDI.
+  /// - **Sin conexión**: lo encola localmente en SQLite (`pending_reports`) para que
+  ///   se sincronice automáticamente en cuanto regrese la conectividad a internet.
   Future<({TicketModel ticket, bool savedOffline, List<String> notifiedEmails})>
       createReport({
     required UserModel creator,
@@ -184,8 +187,9 @@ class TicketRepository {
     );
   }
 
-  /// Uploads all locally stored SQLite offline reports to the PostgreSQL server
-  /// once internet connectivity returns, and triggers Mailtrap notifications.
+  /// Sube al servidor PostgreSQL todos los reportes almacenados en la cola offline de SQLite
+  /// en cuanto regresa la conexión a internet, eliminándolos de la cola y notificando al usuario.
+  /// Devuelve la cantidad de reportes sincronizados exitosamente para [currentUser].
   Future<int> syncPendingOfflineReports(UserModel currentUser) async {
     if (!connectivityService.isOnline) return 0;
 
@@ -221,7 +225,9 @@ class TicketRepository {
     return syncedCount;
   }
 
-  /// Updates an existing ticket's details (RF2 CRUD Update).
+  /// Actualiza los detalles ([title], [description], [laboratory], [equipmentCode],
+  /// [problemPhotoBase64]) de un ticket existente identificado por [ticketId] (RF2 CRUD Update)
+  /// y refresca la caché local.
   Future<TicketModel> updateTicket({
     required String ticketId,
     required String title,
@@ -242,16 +248,17 @@ class TicketRepository {
     return updated;
   }
 
-  /// Deletes a ticket and removes it from local SQLite cache (RF2 CRUD Delete).
+  /// Elimina un ticket por su [ticketId] en el servidor y lo remueve tanto de la caché
+  /// de SQLite como de la cola de reportes pendientes (RF2 CRUD Delete).
   Future<void> deleteTicket(String ticketId) async {
     await apiClient.deleteTicket(ticketId);
     await localDatabase.removeCachedTicket(ticketId);
     await localDatabase.removePendingOfflineReport(ticketId);
   }
 
-  /// Polls relevant email-backed notifications for [currentUser] and dispatches
-  /// native local push notifications for unseen items (excluding email verification
-  /// and password reset codes).
+  /// Consulta las notificaciones relevantes respaldadas por correo para [currentUser] y emite
+  /// notificaciones push locales para los elementos no vistos (excluyendo códigos de verificación
+  /// y recuperación de contraseña). Devuelve la cantidad de avisos mostrados.
   Future<int> syncUserPushNotifications(UserModel currentUser) async {
     if (!connectivityService.isOnline) return 0;
 
@@ -272,8 +279,8 @@ class TicketRepository {
       if (seenIds.contains(notif.id)) continue;
       seenIds.add(notif.id);
 
-      // On first login on a device, skip showing old historical notifications
-      // older than 2 minutes, while still pushing fresh/live ones.
+      // En el primer inicio de sesión en el dispositivo, se omiten notificaciones
+      // históricas con más de 2 minutos de antigüedad, mostrando solo las recientes o en vivo.
       if (!hasBaseline && notif.sentAt.toUtc().isBefore(cutoff)) {
         continue;
       }
@@ -293,24 +300,24 @@ class TicketRepository {
     return pushedCount;
   }
 
-  /// Lists active UDI workers with their current active ticket counts.
+  /// Lista los trabajadores activos de la UDI junto con su conteo actual de tickets asignados.
   Future<List<UserModel>> getWorkers() => apiClient.fetchWorkers();
 
-  /// Lists `trabajador_udi` accounts that verified their email and await Jefe approval.
+  /// Lista las cuentas de `trabajador_udi` que ya verificaron su correo y esperan aprobación del Jefe.
   Future<List<UserModel>> getPendingWorkers() => apiClient.fetchPendingWorkers();
 
-  /// Approves a verified `trabajador_udi` account (`jefe_udi` action).
+  /// Aprueba la cuenta de un `trabajador_udi` verificado identificado por [userId] (acción de `jefe_udi`).
   Future<UserModel> approveWorker(String userId) =>
       apiClient.approveWorker(userId);
 
-  /// Rejects and deletes an unapproved `trabajador_udi` request (`jefe_udi` action).
+  /// Rechaza y elimina la solicitud de un `trabajador_udi` no aprobado identificado por [userId] (acción de `jefe_udi`).
   Future<void> rejectWorker(String userId) => apiClient.rejectWorker(userId);
 
-  /// Lists active Social Service students with their current active ticket counts.
+  /// Lista los alumnos de Servicio Social activos con su conteo actual de tickets asignados.
   Future<List<UserModel>> getSocialServiceStudents() =>
       apiClient.fetchSocialServiceStudents();
 
-  /// Manually assigns a ticket to a specific UDI worker (`jefe_udi`).
+  /// Asigna manualmente el ticket [ticketId] a un trabajador específico [workerId] de la UDI (`jefe_udi`).
   Future<TicketModel> assignTicketToWorker({
     required String ticketId,
     required String workerId,
@@ -323,23 +330,24 @@ class TicketRepository {
     return updated;
   }
 
-  /// Automatically assigns a ticket to the UDI worker with the lowest active
-  /// workload (`jefe_udi` button "Mandar a elemento").
+  /// Asigna automáticamente el ticket [ticketId] al trabajador de la UDI con menor carga
+  /// activa de trabajo (botón "Mandar a elemento" de `jefe_udi`).
   Future<TicketModel> autoAssignTicketToWorker(String ticketId) async {
     final updated = await apiClient.autoAssignTicket(ticketId);
     await localDatabase.cacheTickets(<TicketModel>[updated]);
     return updated;
   }
 
-  /// Automatically distributes all unassigned open tickets across UDI workers
-  /// balanced by lowest active workload (`jefe_udi` button "Mandar pendientes a elementos").
+  /// Distribuye automáticamente todos los tickets abiertos sin asignar entre los trabajadores
+  /// de la UDI equilibrando por menor carga activa (botón "Mandar pendientes a elementos" de `jefe_udi`).
   Future<List<TicketModel>> autoAssignAllPendingTickets() async {
     final assigned = await apiClient.autoAssignAllPendingTickets();
     await localDatabase.cacheTickets(assigned);
     return assigned;
   }
 
-  /// Assigns a ticket to a Social Service student (`trabajador_udi` or `jefe_udi`).
+  /// Asigna el ticket [ticketId] a un alumno de Servicio Social [socialServiceUserId]
+  /// (acción permitida para `trabajador_udi` o `jefe_udi`).
   Future<TicketModel> assignTicketToSocialService({
     required String ticketId,
     required String socialServiceUserId,
@@ -352,11 +360,11 @@ class TicketRepository {
     return updated;
   }
 
-  /// Closes a ticket with a mandatory photo of the finished work, sending
-  /// Mailtrap emails to:
-  /// 1. The person who closed the report (`closer.email`)
-  /// 2. The Jefe de la UDI
-  /// 3. The Student who originally reported it (`ticket.createdByEmail`)
+  /// Cierra el ticket [ticketId] exigiendo la fotografía obligatoria del trabajo terminado
+  /// ([resolutionPhotoBase64]) y notas opcionales ([resolutionNotes]), enviando correos vía Mailtrap a:
+  /// 1. Quien cerró el reporte ([closer.email])
+  /// 2. El Jefe de la UDI
+  /// 3. El alumno que levantó originalmente el reporte
   Future<({TicketModel ticket, List<String> notifiedEmails})> closeTicket({
     required String ticketId,
     required UserModel closer,
@@ -378,7 +386,7 @@ class TicketRepository {
     return result;
   }
 
-  /// Checks whether an active report already exists for [laboratory] + [equipmentCode].
+  /// Verifica si ya existe un reporte activo (no cerrado) para la combinación [laboratory] + [equipmentCode].
   Future<TicketModel?> checkActiveDuplicateTicket({
     required String laboratory,
     required String equipmentCode,
@@ -388,18 +396,19 @@ class TicketRepository {
         equipmentCode: equipmentCode,
       );
 
-  /// Lists all students (`alumno` and `servicio_social`) with optional name search.
+  /// Lista todos los alumnos (`alumno` y `servicio_social`), con filtro opcional por [searchQuery].
   Future<List<UserModel>> getStudentsAndSocialService({String? searchQuery}) =>
       apiClient.fetchStudentsAndSocialService(searchQuery: searchQuery);
 
-  /// Changes a user's role between `alumno` and `servicio_social` (`jefe_udi` action).
+  /// Cambia el rol de un usuario [targetUserId] entre `alumno` y `servicio_social` (`newRole`, acción de `jefe_udi`).
   Future<UserModel> changeUserRole({
     required String targetUserId,
     required UserRole newRole,
   }) =>
       apiClient.changeUserRole(targetUserId: targetUserId, newRole: newRole);
 
-  /// Selects or changes which single UDI worker can register social service hours (`jefe_udi`).
+  /// Selecciona o cambia el único trabajador de la UDI [worker] autorizado por [updatedByUserId]
+  /// para registrar horas de servicio social (acción de `jefe_udi`).
   Future<SystemAlertModel> setDesignatedHoursWorker({
     required UserModel worker,
     required String updatedByUserId,
@@ -409,7 +418,8 @@ class TicketRepository {
         updatedByUserId: updatedByUserId,
       );
 
-  /// Requests help from other UDI personnel on a ticket (`servicio_social` action).
+  /// Envía una solicitud de apoyo técnico a otro personal de la UDI sobre el ticket [ticketId]
+  /// por parte de [requester] con las observaciones [notes] (acción de `servicio_social`).
   Future<TicketModel> requestHelpOnTicket({
     required String ticketId,
     required UserModel requester,
@@ -428,7 +438,8 @@ class TicketRepository {
     return updated;
   }
 
-  /// Fetches social service hours and the student summary table.
+  /// Obtiene el paquete de registros de horas de servicio social (opcionalmente filtrado por [studentId]),
+  /// la tabla resumen de alumnos y el trabajador designado actualmente.
   Future<
       ({
         List<SocialServiceHourModel> hours,
@@ -440,7 +451,9 @@ class TicketRepository {
   }) =>
       apiClient.fetchSocialServiceHoursBundle(studentId: studentId);
 
-  /// Registers social service hours from [checkIn] and [checkOut] timestamps.
+  /// Registra horas de servicio social para [student] por parte de [recorder] a partir de
+  /// las marcas [checkIn] y [checkOut] (y descripción opcional [activityDescription]),
+  /// notificando localmente al completar el registro o alcanzar las 480 horas.
   Future<
       ({
         SocialServiceHourModel record,
@@ -471,7 +484,8 @@ class TicketRepository {
     return result;
   }
 
-  /// Updates an existing social service hour record (`checkIn` & `checkOut`).
+  /// Actualiza un registro existente de horas de servicio social ([recordId]) recalculando
+  /// la duración entre [checkIn] y [checkOut] por parte de [actor].
   Future<
       ({
         SocialServiceHourModel record,
@@ -492,20 +506,22 @@ class TicketRepository {
         activityDescription: activityDescription,
       );
 
-  /// Deletes a social service hour record.
+  /// Elimina permanentemente un registro de horas de servicio social ([recordId]) por parte de [actor].
   Future<void> deleteSocialServiceHours({
     required String recordId,
     required UserModel actor,
   }) =>
       apiClient.deleteSocialServiceHours(recordId: recordId, actor: actor);
 
-  /// Lists dichotomous occupancy (12 labs x 9 ESCOM hour slots) for [recordDate] (`YYYY-MM-DD`).
+  /// Consulta la matriz de ocupación dicotómica (12 laboratorios x 9 bloques de Hora ESCOM)
+  /// para la fecha [recordDate] en formato `YYYY-MM-DD`.
   Future<List<LaboratorySlotOccupancyModel>> getLaboratoryOccupancyForDate(
     String recordDate,
   ) =>
       apiClient.fetchLaboratoryOccupancyForDate(recordDate);
 
-  /// Sets dichotomous occupancy (`isOccupied`) for an ESCOM laboratory and hour slot.
+  /// Establece el estado de ocupación dicotómica ([isOccupied]) del laboratorio [labCode]
+  /// en la fecha [recordDate] y bloque [hourSlot], registrando quién actualizó ([updatedByName]).
   Future<LaboratorySlotOccupancyModel> setLaboratorySlotOccupancy({
     required String labCode,
     required String recordDate,

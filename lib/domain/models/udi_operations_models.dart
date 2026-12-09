@@ -1,18 +1,18 @@
-/// Official ESCOM catalog: 12 laboratories, 37 PCs + Projector + A/C,
-/// 9 official 1.5h ESCOM blocks, and 480h IPN Social Service goal.
+/// Catálogo oficial de la ESCOM: 12 laboratorios, 37 PCs por laboratorio (más proyector y A/C),
+/// 9 bloques oficiales de 1.5 horas ("Hora ESCOM") y la meta de 480 horas de Servicio Social IPN.
 class EscomCatalog {
   const EscomCatalog._();
 
-  /// Required IPN Social Service total hours.
+  /// Total de horas requeridas para concluir el Servicio Social en el IPN.
   static const double targetSocialServiceHours = 480.0;
 
-  /// Number of PCs per laboratory in ESCOM.
+  /// Cantidad estándar de computadoras por laboratorio en la ESCOM.
   static const int pcsPerLaboratory = 37;
 
-  /// Official ESCOM Speedtest diagnostic URL.
+  /// URL oficial de diagnóstico de velocidad de red en la ESCOM.
   static const String speedtestUrl = 'https://udi.escom.ipn.mx/speedtest';
 
-  /// The 12 official ESCOM laboratories (`code` -> `code: Full Name`).
+  /// Los 12 laboratorios oficiales de la ESCOM (`clave` -> `clave: Nombre completo`).
   static const Map<String, String> laboratories = <String, String>{
     '1104': '1104: Laboratorio de Redes',
     '1105': '1105: Laboratorio de programación 1',
@@ -28,13 +28,13 @@ class EscomCatalog {
     '4013': '4013: Laboratorio de IA 2',
   };
 
-  /// Ordered list of full laboratory labels (`1104: Laboratorio de Redes`, ...).
+  /// Lista ordenada con las etiquetas completas de los laboratorios (`1104: Laboratorio de Redes`, ...).
   static List<String> get laboratoryLabels => laboratories.values.toList();
 
-  /// Ordered list of laboratory room codes (`1104` .. `4013`).
+  /// Lista ordenada con las claves numéricas de los laboratorios (`1104` .. `4013`).
   static List<String> get laboratoryCodes => laboratories.keys.toList();
 
-  /// Official 1.5-hour ESCOM class blocks ("Hora ESCOM").
+  /// Bloques oficiales de clase de 1.5 horas en la ESCOM ("Hora ESCOM").
   static const List<String> escomHourSlots = <String>[
     '07:00 - 08:30',
     '08:30 - 10:00',
@@ -47,20 +47,24 @@ class EscomCatalog {
     '20:00 - 21:30',
   ];
 
-  /// Formats a PC number (1..37) into canonical `PC-XX` code.
+  /// Formatea un número de computadora [number] (1..37) al código canónico `PC-XX`.
   static String pcCode(int number) =>
       'PC-${number.clamp(1, pcsPerLaboratory).toString().padLeft(2, '0')}';
 
-  /// Formats a [DateTime] as `YYYY-MM-DD`.
+  /// Formatea un objeto [DateTime] [date] con el patrón `YYYY-MM-DD`.
   static String formatDate(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 }
 
-/// Domain model for social service hours calculated from entry & exit timestamps.
+/// Modelo de dominio para un registro de horas de servicio social calculado a partir
+/// de las marcas de tiempo de entrada y salida.
 class SocialServiceHourModel {
-  /// Creates a [SocialServiceHourModel].
+  /// Crea una instancia de [SocialServiceHourModel] con los datos del alumno
+  /// ([studentId], [studentName], [studentBoleta]), quien registró el turno
+  /// ([recordedById], [recordedByName]), horario ([checkIn], [checkOut], [hours],
+  /// [workDate]) y una descripción opcional de la actividad ([activityDescription]).
   const SocialServiceHourModel({
     required this.id,
     required this.studentId,
@@ -87,7 +91,8 @@ class SocialServiceHourModel {
   final String activityDescription;
   final DateTime workDate;
 
-  /// Calculates decimal hours from [checkIn] and [checkOut].
+  /// Calcula las horas decimales transcurridas entre [checkIn] y [checkOut] redondeadas a 2 decimales.
+  /// Devuelve `0.0` si [checkOut] no es posterior a [checkIn].
   static double calculateHours(DateTime checkIn, DateTime checkOut) {
     final minutes = checkOut.difference(checkIn).inMinutes;
     if (minutes <= 0) return 0.0;
@@ -136,9 +141,12 @@ class SocialServiceHourModel {
       };
 }
 
-/// Summary row for the Social Service Students table shown to Jefe & Registrar.
+/// Fila de resumen para la tabla de alumnos de Servicio Social mostrada al Jefe de la UDI
+/// y al trabajador designado para el registro de horas.
 class SocialServiceStudentSummaryModel {
-  /// Creates a [SocialServiceStudentSummaryModel].
+  /// Crea una instancia de [SocialServiceStudentSummaryModel] con el acumulado de
+  /// horas ([totalHours]), horas restantes ([remainingHours]), estado de cumplimiento
+  /// ([isCompleted]) y número de registros ([recordsCount]) del alumno.
   const SocialServiceStudentSummaryModel({
     required this.studentId,
     required this.fullName,
@@ -178,9 +186,11 @@ class SocialServiceStudentSummaryModel {
   }
 }
 
-/// Represents dichotomous occupancy (Occupied / Free) of an ESCOM lab for a date & ESCOM hour block.
+/// Representa la ocupación dicotómica (Ocupado / Libre) de un laboratorio de la ESCOM
+/// para una fecha (`YYYY-MM-DD`) y un bloque de Hora ESCOM específicos.
 class LaboratorySlotOccupancyModel {
-  /// Creates a [LaboratorySlotOccupancyModel].
+  /// Crea una instancia de [LaboratorySlotOccupancyModel] indicando si el bloque
+  /// [hourSlot] del laboratorio [labCode] en la fecha [recordDate] está ocupado ([isOccupied]).
   const LaboratorySlotOccupancyModel({
     required this.id,
     required this.labCode,

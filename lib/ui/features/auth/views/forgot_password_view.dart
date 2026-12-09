@@ -4,11 +4,11 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../view_models/auth_view_model.dart';
 
-/// 2-step Password recovery screen styled after Pocket UDI Figma forms (RF1):
-/// 1. Request a 6-digit recovery code by institutional email
-/// 2. Enter the 6-digit code and set a new BCrypt-hashed password.
+/// Pantalla de recuperación de contraseña en 2 pasos con el estilo de formularios de Pocket UDI en Figma (RF1):
+/// 1. Solicitar un código de recuperación de 6 dígitos por correo institucional.
+/// 2. Ingresar el código de 6 dígitos y definir una nueva contraseña con hash BCrypt.
 class ForgotPasswordView extends StatefulWidget {
-  /// Creates a [ForgotPasswordView].
+  /// Crea una vista [ForgotPasswordView].
   const ForgotPasswordView({
     super.key,
     required this.authViewModel,
@@ -20,6 +20,7 @@ class ForgotPasswordView extends StatefulWidget {
   State<ForgotPasswordView> createState() => _ForgotPasswordViewState();
 }
 
+/// Etapas del flujo de recuperación de contraseña.
 enum _ForgotStep {
   requestCode,
   resetPassword,
@@ -44,6 +45,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     super.dispose();
   }
 
+  /// Valida el correo ingresado y solicita el envío del código temporal de recuperación.
   Future<void> _sendReset() async {
     final email = _emailController.text.trim();
     if (email.isEmpty || !email.contains('@')) {
@@ -62,6 +64,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     }
   }
 
+  /// Valida el código de 6 dígitos y la nueva contraseña antes de confirmar el restablecimiento.
   Future<void> _confirmReset() async {
     final email = _emailController.text.trim();
     final code = _codeController.text.trim();
@@ -127,6 +130,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     );
   }
 
+  /// Renderiza los banners de error o confirmación devueltos por [AuthViewModel].
   Widget _buildFeedbackBanners() {
     final error = widget.authViewModel.errorMessage;
     final info = widget.authViewModel.infoMessage;
@@ -171,6 +175,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     );
   }
 
+  /// Construye el paso 1: solicitud de código de recuperación por correo institucional.
   Widget _buildRequestStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,6 +274,7 @@ class _ForgotPasswordViewState extends State<ForgotPasswordView> {
     );
   }
 
+  /// Construye el paso 2: ingreso del código de 6 dígitos y captura de la nueva contraseña.
   Widget _buildResetStep() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

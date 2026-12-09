@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/escom_theme.dart';
 
-/// Compact Pocket UDI offline sync & connectivity status strip.
+/// Franja compacta de estado de conectividad y sincronización sin conexión en Pocket UDI.
 ///
-/// Always displays prominently when offline or when there are pending SQLite
-/// reports, and stays sleek and unobtrusive when online.
+/// Se muestra de forma destacada cuando no hay red o existen reportes pendientes
+/// en SQLite, y permanece discreta cuando hay conexión activa.
 class OfflineSyncBanner extends StatelessWidget {
-  /// Creates an [OfflineSyncBanner].
+  /// Crea un [OfflineSyncBanner] con los controles de sincronización y modo offline simulado.
   const OfflineSyncBanner({
     super.key,
     required this.isOnline,
@@ -25,6 +25,7 @@ class OfflineSyncBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Resalta el banner en ámbar cuando falta red o hay cola pendiente por subir.
     final isAttention = !isOnline || pendingOfflineCount > 0;
     final bgColor = isAttention ? EscomTheme.warningBg : Colors.white;
     final accentColor =

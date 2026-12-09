@@ -1,17 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../config/app_env.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../auth/view_models/auth_view_model.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Pocket UDI Profile & Account screen matching Figma Frames `18 · Perfil y cuenta`
-/// and `21 · Perfil · Jefatura`, while preserving RF1 profile/password updates,
-/// dark mode preference, and `../.env` / Mailtrap audit diagnostics.
+/// Pantalla de perfil y cuenta en Pocket UDI (Frames `18 · Perfil y cuenta` y `21 · Perfil · Jefatura`).
+/// Permite consultar datos institucionales, actualizar perfil y contraseña (RF1),
+/// cambiar el tema oscuro, cerrar sesión o eliminar la cuenta según el rol.
 class ProfileView extends StatefulWidget {
-  /// Creates a [ProfileView].
+  /// Crea una instancia de [ProfileView].
   const ProfileView({
     super.key,
     required this.authViewModel,
@@ -33,8 +32,6 @@ class _ProfileViewState extends State<ProfileView> {
   final TextEditingController _newPasswordController = TextEditingController();
   final TextEditingController _confirmNewPasswordController =
       TextEditingController();
-  Map<String, dynamic>? _liveBackendEnv;
-  bool _checkingEnv = false;
   bool _showSecurityAndDiagnostics = false;
 
   @override
@@ -43,20 +40,6 @@ class _ProfileViewState extends State<ProfileView> {
     final user = widget.authViewModel.currentUser;
     _nameController = TextEditingController(text: user?.fullName ?? '');
     _phoneController = TextEditingController(text: user?.phone ?? '');
-    _refreshBackendEnvStatus();
-  }
-
-  Future<void> _refreshBackendEnvStatus() async {
-    setState(() => _checkingEnv = true);
-    final envData = await widget
-        .ticketsViewModel.ticketRepository.apiClient
-        .fetchBackendEnvStatus();
-    if (mounted) {
-      setState(() {
-        _liveBackendEnv = envData;
-        _checkingEnv = false;
-      });
-    }
   }
 
   @override
@@ -68,6 +51,7 @@ class _ProfileViewState extends State<ProfileView> {
     super.dispose();
   }
 
+  // Valida la nueva contraseña cuando se captura (mínimo 8 caracteres y coincidencia) antes de guardar cambios.
   Future<void> _saveProfile() async {
     final newPass = _newPasswordController.text.trim();
     final confirmPass = _confirmNewPasswordController.text.trim();
@@ -109,6 +93,7 @@ class _ProfileViewState extends State<ProfileView> {
     }
   }
 
+  // Muestra un diálogo de confirmación irreversible antes de eliminar la cuenta del usuario.
   Future<void> _confirmDeleteProfile() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -140,6 +125,7 @@ class _ProfileViewState extends State<ProfileView> {
     }
   }
 
+  // Etiqueta estándar alineada a la izquierda para los campos del formulario.
   Widget _fieldLabel(String label) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
@@ -155,6 +141,7 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
+  // Contenedor de solo lectura para mostrar datos institucionales que no son editables desde la app.
   Widget _readOnlyBox(String value) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
@@ -206,7 +193,7 @@ class _ProfileViewState extends State<ProfileView> {
                 onBack: widget.onBack,
               ),
 
-              // Deep-navy identity card + Mascot matching Figma Frames 18 & 21
+              // Tarjeta de identidad institucional en azul marino con la mascota UDI (Frames 18 y 21).
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -262,7 +249,7 @@ class _ProfileViewState extends State<ProfileView> {
               _readOnlyBox('Escuela Superior de Cómputo'),
               const SizedBox(height: 18),
 
-              // Expandable Security, Theme & Mailtrap/.env section
+              // Sección desplegable para editar credenciales (roles no jefatura) y alternar el tema oscuro.
               Material(
                 color: isDark ? const Color(0xFF111C44) : Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -284,8 +271,8 @@ class _ProfileViewState extends State<ProfileView> {
                         Expanded(
                           child: Text(
                             isJefe
-                                ? 'Preferencias y diagnóstico de entorno'
-                                : 'Editar datos, contraseña y entorno',
+                                ? 'Preferencias de la aplicación'
+                                : 'Editar datos y contraseña',
                             style: TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w700,
@@ -317,6 +304,7 @@ class _ProfileViewState extends State<ProfileView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
+                      // La cuenta de jefatura se gestiona directamente en PostgreSQL y aquí solo muestra el selector de tema.
                       if (isJefe) ...<Widget>[
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -382,38 +370,20 @@ class _ProfileViewState extends State<ProfileView> {
                           child: const Text('Guardar cambios de perfil'),
                         ),
                       ],
-                      const Divider(height: 28),
-                      Text(
-                        'Estado del servidor: ${AppEnv.apiBaseUrl}\n'
-                        'Mailtrap: ${_liveBackendEnv?['mailtrapMode'] ?? 'Verificando…'} (${_liveBackendEnv?['mailtrapHost'] ?? AppEnv.mailtrapHost})',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          height: 1.4,
-                          color: EscomTheme.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      PocketSoftBlueButton(
-                        label: _checkingEnv
-                            ? 'Consultando backend…'
-                            : 'Verificar entorno ../.env',
-                        onPressed:
-                            _checkingEnv ? null : _refreshBackendEnvStatus,
-                      ),
                     ],
                   ),
                 ),
               ],
               const SizedBox(height: 20),
 
-              // "Cerrar sesión" soft-blue CTA matching Figma Frames 18 & 21
+              // Botón secundario "Cerrar sesión" correspondiente a los Frames 18 y 21.
               PocketSoftBlueButton(
                 label: 'Cerrar sesión',
                 onPressed: widget.authViewModel.logout,
               ),
               const SizedBox(height: 20),
 
-              // Bottom card: Jefatura permissions (Frame 21) or Delete account (Frame 18)
+              // Tarjeta inferior contextual: resumen de permisos para jefatura (Frame 21) o eliminación de cuenta (Frame 18).
               if (isJefe)
                 Container(
                   padding: const EdgeInsets.all(18),

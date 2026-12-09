@@ -5,19 +5,19 @@ import 'package:sqflite/sqflite.dart';
 import '../../domain/models/pending_report_model.dart';
 import '../../domain/models/ticket_model.dart';
 
-/// Provides SQLite (`sqflite`) offline persistence for:
-/// 1. Reports created without internet connection (`pending_reports` table),
-///    queued for automatic upload when connectivity returns.
-/// 2. Local cache of tickets (`cached_tickets` table) for offline viewing (RF3).
+/// Provee persistencia local sin conexión mediante SQLite (`sqflite`) para:
+/// 1. Reportes creados sin conexión a internet (tabla `pending_reports`),
+///    encolados para carga automática al recuperar la conectividad.
+/// 2. Caché local de tickets (tabla `cached_tickets`) para consulta offline (RF3).
 class LocalDatabaseService {
   Database? _db;
 
-  // In-memory fallback used during widget tests or before SQLite initializes.
+  // Respaldo en memoria usado durante pruebas de widgets o antes de inicializar SQLite.
   final Map<String, PendingReportModel> _memoryPending =
       <String, PendingReportModel>{};
   final Map<String, TicketModel> _memoryCachedTickets = <String, TicketModel>{};
 
-  /// Initializes the local SQLite database and creates tables if absent.
+  /// Inicializa la base de datos SQLite local y crea las tablas si aún no existen.
   Future<void> initialize() async {
     if (_db != null) return;
     try {
@@ -54,12 +54,12 @@ class LocalDatabaseService {
         },
       );
     } on Object {
-      // Fallback to in-memory maps when running in desktop/widget tests.
+      // Respaldo con mapas en memoria al ejecutarse en escritorio o pruebas de widgets.
       _db = null;
     }
   }
 
-  /// Saves a report created while offline into the SQLite `pending_reports` queue.
+  /// Guarda un [report] creado sin conexión dentro de la cola `pending_reports` en SQLite.
   Future<void> enqueueOfflineReport(PendingReportModel report) async {
     _memoryPending[report.clientTempId] = report;
     final database = _db;
@@ -71,11 +71,11 @@ class LocalDatabaseService {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } on Object {
-      // Handled via _memoryPending fallback.
+      // Respaldo gestionado mediante _memoryPending.
     }
   }
 
-  /// Returns all reports currently waiting in the offline queue, ordered oldest first.
+  /// Devuelve todos los reportes en espera dentro de la cola offline, ordenados del más antiguo al más reciente.
   Future<List<PendingReportModel>> getPendingOfflineReports() async {
     final database = _db;
     if (database != null) {
@@ -86,7 +86,7 @@ class LocalDatabaseService {
         );
         return rows.map(PendingReportModel.fromMap).toList();
       } on Object {
-        // Fallback to _memoryPending below.
+        // Respaldo a _memoryPending más abajo.
       }
     }
     final list = _memoryPending.values.toList()
@@ -94,7 +94,7 @@ class LocalDatabaseService {
     return list;
   }
 
-  /// Removes a report from the local offline queue once it has been uploaded to PostgreSQL.
+  /// Elimina un reporte identificado por [clientTempId] de la cola local offline una vez subido a PostgreSQL.
   Future<void> removePendingOfflineReport(String clientTempId) async {
     _memoryPending.remove(clientTempId);
     final database = _db;
@@ -106,11 +106,11 @@ class LocalDatabaseService {
         whereArgs: <Object>[clientTempId],
       );
     } on Object {
-      // Handled by _memoryPending.
+      // Gestionado mediante _memoryPending.
     }
   }
 
-  /// Caches fetched tickets locally in SQLite so users can browse them offline (RF3).
+  /// Almacena en caché local de SQLite la lista [tickets] para permitir su consulta sin conexión (RF3).
   Future<void> cacheTickets(List<TicketModel> tickets) async {
     for (final t in tickets) {
       _memoryCachedTickets[t.id] = t;
@@ -132,11 +132,11 @@ class LocalDatabaseService {
       }
       await batch.commit(noResult: true);
     } on Object {
-      // Handled via _memoryCachedTickets.
+      // Gestionado mediante _memoryCachedTickets.
     }
   }
 
-  /// Removes a deleted ticket from the local SQLite cache.
+  /// Elimina un ticket borrado ([ticketId]) de la caché local de SQLite.
   Future<void> removeCachedTicket(String ticketId) async {
     _memoryCachedTickets.remove(ticketId);
     final database = _db;
@@ -148,11 +148,11 @@ class LocalDatabaseService {
         whereArgs: <Object>[ticketId],
       );
     } on Object {
-      // Ignore.
+      // Ignorar errores si la base de datos aún no está disponible.
     }
   }
 
-  /// Reads all cached tickets from local SQLite storage for offline access.
+  /// Lee todos los tickets almacenados en la caché local de SQLite para acceso sin conexión.
   Future<List<TicketModel>> getCachedTickets() async {
     final database = _db;
     if (database != null) {
@@ -169,7 +169,7 @@ class LocalDatabaseService {
           }).toList();
         }
       } on Object {
-        // Fallback below.
+        // Respaldo a la caché en memoria más abajo.
       }
     }
     final list = _memoryCachedTickets.values.toList()

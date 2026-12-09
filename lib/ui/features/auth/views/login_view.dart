@@ -6,14 +6,14 @@ import '../view_models/auth_view_model.dart';
 import 'forgot_password_view.dart';
 import 'register_view.dart';
 
-/// Pocket UDI production Login screen matching Figma Frame `01 · Acceso`:
-/// - Full deep-navy `#09184D` canvas
-/// - `"UDI / ESCOM"` accent tag + `"Tu soporte,\nmás cerca."` hero heading
-/// - Translucent glass institutional email & password inputs (empty by default)
-/// - Electric blue `#2563EB` `"Iniciar sesión"` CTA
-/// - `"Soporte\npara tu\ncampus."` + UDI Robot Mascot illustration.
+/// Pantalla de inicio de sesión de producción de Pocket UDI basada en el marco `01 · Acceso` de Figma:
+/// - Lienzo completo azul marino profundo `#09184D`
+/// - Etiqueta de acento `"UDI / ESCOM"` + encabezado principal `"Tu soporte,\nmás cerca."`
+/// - Campos translúcidos tipo cristal para correo institucional y contraseña (vacíos por defecto)
+/// - Botón principal azul eléctrico `#2563EB` `"Iniciar sesión"`
+/// - Texto `"Soporte\npara tu\ncampus."` junto a la ilustración de la mascota robot UDI.
 class LoginView extends StatefulWidget {
-  /// Creates a [LoginView].
+  /// Crea una vista [LoginView].
   const LoginView({
     super.key,
     required this.authViewModel,
@@ -38,6 +38,7 @@ class _LoginViewState extends State<LoginView> {
     super.dispose();
   }
 
+  /// Valida el formulario y ejecuta el inicio de sesión mediante [AuthViewModel].
   Future<void> _submitLogin() async {
     if (!_formKey.currentState!.validate()) return;
     await widget.authViewModel.login(
@@ -46,6 +47,7 @@ class _LoginViewState extends State<LoginView> {
     );
   }
 
+  /// Construye el estilo translúcido tipo cristal para los campos de entrada sobre fondo oscuro.
   InputDecoration _glassDecoration({
     required String hintText,
     required Widget prefixIcon,
@@ -143,6 +145,7 @@ class _LoginViewState extends State<LoginView> {
                         ),
                         const SizedBox(height: 20),
 
+                        // Si el servidor requiere verificar el correo antes de entrar, ofrece acceso directo al paso de código.
                         if (widget.authViewModel.errorMessage != null)
                           Container(
                             margin: const EdgeInsets.only(bottom: 16),
@@ -399,7 +402,7 @@ class _LoginViewState extends State<LoginView> {
                         ),
                         const SizedBox(height: 18),
 
-                        // Bottom mascot hero composition from Figma 01 · Acceso
+                        // Composición inferior con frase de marca y mascota UDI del marco 01 · Acceso en Figma.
                         const SizedBox(
                           height: 256,
                           child: Stack(

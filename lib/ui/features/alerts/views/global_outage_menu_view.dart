@@ -5,14 +5,13 @@ import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../dashboard/view_models/tickets_view_model.dart';
 
-/// Pocket UDI Global Incident screen matching Figma Frame `11 · Incidencia global`:
-/// - Header `"Incidencia global"` + `"Informa a toda la comunidad ESCOM."`
-/// - `"Solo jefatura UDI"` pill + UDI Mascot
-/// - `"Título de la incidencia"`, `"Descripción"`, `"Área afectada"` fields
-/// - `"Visible para todos los roles"` soft-blue callout
-/// - `"Publicar incidencia"` / `"Desactivar incidencia"` primary CTA
+/// Pantalla de gestión de incidencias globales en Pocket UDI (Frame `11 · Incidencia global`):
+/// - Encabezado `"Incidencia global"` con indicador exclusivo para `"Solo jefatura UDI"` y mascota UDI
+/// - Campos para `"Título de la incidencia"`, `"Descripción"` y `"Área afectada"`
+/// - Tarjeta informativa de visibilidad para todos los roles y estado del aviso activo
+/// - Botones para publicar, actualizar o desactivar el aviso en la pantalla de inicio
 class GlobalOutageMenuView extends StatefulWidget {
-  /// Creates a [GlobalOutageMenuView].
+  /// Crea una instancia de [GlobalOutageMenuView].
   const GlobalOutageMenuView({
     super.key,
     required this.currentUser,
@@ -40,6 +39,7 @@ class _GlobalOutageMenuViewState extends State<GlobalOutageMenuView> {
   @override
   void initState() {
     super.initState();
+    // Inicializa la descripción con el mensaje de falla vigente si ya hay un aviso activo.
     _messageController = TextEditingController(
       text: widget.ticketsViewModel.systemAlert.outageMessage.isNotEmpty
           ? widget.ticketsViewModel.systemAlert.outageMessage
@@ -55,6 +55,7 @@ class _GlobalOutageMenuViewState extends State<GlobalOutageMenuView> {
     super.dispose();
   }
 
+  // Construye la etiqueta tipográfica estándar sobre cada campo de entrada.
   Widget _fieldLabel(String label) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
@@ -70,6 +71,7 @@ class _GlobalOutageMenuViewState extends State<GlobalOutageMenuView> {
     );
   }
 
+  // Compone el texto final de la alerta anteponiendo título y área afectada si no están ya contenidos en la descripción.
   String _composedAlertMessage() {
     final title = _titleController.text.trim();
     final desc = _messageController.text.trim();
@@ -195,6 +197,7 @@ class _GlobalOutageMenuViewState extends State<GlobalOutageMenuView> {
             ),
             const SizedBox(height: 24),
 
+            // Si la incidencia está activa permite actualizar el texto o desactivarla; en caso contrario permite publicarla.
             if (alert.internetOutageActive) ...<Widget>[
               ElevatedButton(
                 onPressed: () {
