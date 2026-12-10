@@ -5,7 +5,6 @@ import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/internet_outage_banner.dart';
-import '../../../core/widgets/offline_sync_banner.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/ticket_card_widget.dart';
@@ -100,20 +99,6 @@ class StudentHomeView extends StatelessWidget {
           ),
 
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
-
-          // Muestra el banner de sincronización en la parte superior cuando no hay red o existen reportes pendientes en SQLite.
-          if (!ticketsViewModel.isOnline ||
-              ticketsViewModel.pendingOfflineReports.isNotEmpty)
-            OfflineSyncBanner(
-              isOnline: ticketsViewModel.isOnline,
-              pendingOfflineCount:
-                  ticketsViewModel.pendingOfflineReports.length,
-              isSyncing: ticketsViewModel.isSyncingOffline,
-              onSyncNow: () =>
-                  ticketsViewModel.syncOfflineReportsNow(currentUser),
-              onToggleSimulatedOffline:
-                  ticketsViewModel.toggleSimulatedOfflineMode,
-            ),
 
           // Tarjeta principal con la mascota UDI correspondiente al Frame 02 · Inicio · Alumno ESCOM.
           const PocketHeroBannerCard(
@@ -246,21 +231,6 @@ class StudentHomeView extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-
-          // Cuando hay conexión y no existen pendientes, mantiene visible el control de sincronización al final de la vista.
-          if (ticketsViewModel.isOnline &&
-              ticketsViewModel.pendingOfflineReports.isEmpty)
-            OfflineSyncBanner(
-              isOnline: ticketsViewModel.isOnline,
-              pendingOfflineCount:
-                  ticketsViewModel.pendingOfflineReports.length,
-              isSyncing: ticketsViewModel.isSyncingOffline,
-              onSyncNow: () =>
-                  ticketsViewModel.syncOfflineReportsNow(currentUser),
-              onToggleSimulatedOffline:
-                  ticketsViewModel.toggleSimulatedOfflineMode,
-            ),
         ],
       ),
     );

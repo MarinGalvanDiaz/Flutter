@@ -2,63 +2,88 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/escom_theme.dart';
 
-/// Franja compacta de estado de conectividad y sincronización sin conexión en Pocket UDI.
+/// Aviso automático de conectividad sin conexión y cola de sincronización en SQLite.
 ///
-/// Se muestra de forma destacada cuando no hay red o existen reportes pendientes
-/// en SQLite, y permanece discreta cuando hay conexión activa.
+/// Se muestra únicamente cuando el dispositivo pierde conexión a internet o
+/// existen reportes pendientes por subir; no incluye controles manuales para
+/// forzar el modo sin conexión.
 class OfflineSyncBanner extends StatelessWidget {
-  /// Crea un [OfflineSyncBanner] con los controles de sincronización y modo offline simulado.
+  /// Crea un [OfflineSyncBanner] informativo de solo lectura respecto al estado de red.
   const OfflineSyncBanner({
     super.key,
     required this.isOnline,
     required this.pendingOfflineCount,
     required this.isSyncing,
     required this.onSyncNow,
-    required this.onToggleSimulatedOffline,
   });
 
   final bool isOnline;
   final int pendingOfflineCount;
   final bool isSyncing;
   final VoidCallback onSyncNow;
-  final ValueChanged<bool> onToggleSimulatedOffline;
 
   @override
   Widget build(BuildContext context) {
-    // Resalta el banner en ámbar cuando falta red o hay cola pendiente por subir.
-    final isAttention = !isOnline || pendingOfflineCount > 0;
-    final bgColor = isAttention ? EscomTheme.warningBg : Colors.white;
-    final accentColor =
-        isAttention ? EscomTheme.warningAmber : EscomTheme.escomBlue;
+    // Si hay conexión y no quedan reportes pendientes, no es necesario mostrar aviso.
+    if (isOnline && pendingOfflineCount == 0) {
+      return const SizedBox.shrink();
+    }
+
+    final title = !isOnline
+        ? 'Sin conexión a internet'
+        : 'Reportes pendientes por sincronizar';
+    final subtitle = !isOnline
+        ? (pendingOfflineCount > 0
+            ? 'Tienes $pendingOfflineCount reporte(s) en espera. Se enviarán automáticamente al recuperar la red.'
+            : 'Los reportes que levantes se guardarán en el dispositivo y se enviarán al volver la red.')
+        : 'Tienes $pendingOfflineCount reporte(s) guardado(s) sin conexión listo(s) para subir.';
 
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: EscomTheme.warningBg,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: EscomTheme.warningAmber.withValues(alpha: 0.35),
+        ),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(
-            isOnline ? Icons.cloud_done_outlined : Icons.cloud_off_rounded,
-            color: accentColor,
-            size: 19,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              isOnline ? Icons.cloud_upload_outlined : Icons.wifi_off_rounded,
+              color: EscomTheme.warningAmber,
+              size: 20,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              isOnline
-                    ? (pendingOfflineCount > 0
-                        ? '$pendingOfflineCount ticket(s) en SQLite listos para sincronizar'
-                        : 'Sincronización activa con el servidor UDI')
-                  : 'Sin red · Guardando reportes en SQLite ($pendingOfflineCount en cola)',
-              style: TextStyle(
-                color: accentColor,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: EscomTheme.warningAmber,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: EscomTheme.textPrimary,
+                    fontSize: 12.5,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ),
           if (pendingOfflineCount > 0 && isOnline)
@@ -66,14 +91,6 @@ class OfflineSyncBanner extends StatelessWidget {
               onPressed: isSyncing ? null : onSyncNow,
               child: Text(isSyncing ? 'Subiendo…' : 'Subir'),
             ),
-          SizedBox(
-            height: 28,
-            child: Switch(
-              value: !isOnline,
-              activeThumbColor: EscomTheme.warningAmber,
-              onChanged: onToggleSimulatedOffline,
-            ),
-          ),
         ],
       ),
     );

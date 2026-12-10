@@ -5,7 +5,6 @@ import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
 import '../../../core/widgets/internet_outage_banner.dart';
-import '../../../core/widgets/offline_sync_banner.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../../core/widgets/skeleton_loader.dart';
 import '../../../core/widgets/ticket_card_widget.dart';
@@ -660,18 +659,6 @@ class JefeDashboardView extends StatelessWidget {
           ),
 
           InternetOutageBanner(alert: ticketsViewModel.systemAlert),
-          if (!ticketsViewModel.isOnline ||
-              ticketsViewModel.pendingOfflineReports.isNotEmpty)
-            OfflineSyncBanner(
-              isOnline: ticketsViewModel.isOnline,
-              pendingOfflineCount:
-                  ticketsViewModel.pendingOfflineReports.length,
-              isSyncing: ticketsViewModel.isSyncingOffline,
-              onSyncNow: () =>
-                  ticketsViewModel.syncOfflineReportsNow(currentUser),
-              onToggleSimulatedOffline:
-                  ticketsViewModel.toggleSimulatedOfflineMode,
-            ),
 
           PocketSoftBlueButton(
             label: 'Auto-asignar pendientes equitativamente',

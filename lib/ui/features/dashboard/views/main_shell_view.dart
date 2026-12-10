@@ -5,6 +5,7 @@ import '../../../../data/services/hardware_photo_service.dart';
 import '../../../../domain/models/ticket_model.dart';
 import '../../../../domain/models/user_model.dart';
 import '../../../core/theme/escom_theme.dart';
+import '../../../core/widgets/offline_sync_banner.dart';
 import '../../../core/widgets/pocket_udi_widgets.dart';
 import '../../alerts/views/global_outage_menu_view.dart';
 import '../../auth/view_models/auth_view_model.dart';
@@ -701,9 +702,28 @@ class _MainShellViewState extends State<MainShellView> {
           ),
           body: SafeArea(
             bottom: false,
-            child: KeyedSubtree(
-              key: ValueKey<String>('${user.id}_${activeModule.id}'),
-              child: activeModule.builder(context),
+            child: Column(
+              children: <Widget>[
+                if (!widget.ticketsViewModel.isOnline ||
+                    widget.ticketsViewModel.pendingOfflineReports.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 10, 24, 0),
+                    child: OfflineSyncBanner(
+                      isOnline: widget.ticketsViewModel.isOnline,
+                      pendingOfflineCount:
+                          widget.ticketsViewModel.pendingOfflineReports.length,
+                      isSyncing: widget.ticketsViewModel.isSyncingOffline,
+                      onSyncNow: () =>
+                          widget.ticketsViewModel.syncOfflineReportsNow(user),
+                    ),
+                  ),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: ValueKey<String>('${user.id}_${activeModule.id}'),
+                    child: activeModule.builder(context),
+                  ),
+                ),
+              ],
             ),
           ),
           bottomNavigationBar: PocketFloatingNavBar(

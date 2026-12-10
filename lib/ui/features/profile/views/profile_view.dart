@@ -330,7 +330,7 @@ class _ProfileViewState extends State<ProfileView> {
                         _fieldLabel('Teléfono / extensión'),
                         TextField(controller: _phoneController),
                         const SizedBox(height: 12),
-                        _fieldLabel('Nueva contraseña (BCrypt)'),
+                        _fieldLabel('Nueva contraseña'),
                         TextField(
                           controller: _newPasswordController,
                           obscureText: true,
